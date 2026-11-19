@@ -1,0 +1,57 @@
+<?php
+
+/* This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE.txt
+ * file that was distributed with this source code.
+ */
+namespace Phalcon\Forms\Element;
+
+/**
+ * Component INPUT[type=check] for forms
+ */
+class Check extends \Phalcon\Forms\Element\AbstractElement
+{
+    protected string $method = 'inputCheckbox';
+
+    /**
+     * @var mixed
+     */
+    protected $uncheckedValue = null;
+
+    protected bool $uncheckedValueSet = false;
+
+    /**
+     * Returns the value to bind when the checkbox is absent from submitted
+     * data. Only meaningful when hasUncheckedValue() is true.
+     *
+     * @return mixed
+     */
+    public function getUncheckedValue(): mixed
+    {
+    }
+
+    /**
+     * Whether an "unchecked value" has been explicitly registered.
+     *
+     * @return bool
+     */
+    public function hasUncheckedValue(): bool
+    {
+    }
+
+    /**
+     * Registers a value to bind when the checkbox is absent from submitted
+     * data (the typical browser behavior for an unchecked input). Without
+     * this opt-in, an unchecked checkbox leaves the entity property
+     * untouched. See cphalcon issue #16982.
+     *
+     * @param mixed $value
+     * @return static
+     */
+    public function setUncheckedValue($value): static
+    {
+    }
+}
