@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace App\http;
+namespace App\Http;
 
 use App\Domain\Money;
 use App\Domain\Product;

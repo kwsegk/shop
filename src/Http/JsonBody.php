@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace App\http;
+namespace App\Http;
 
 use Phalcon\Http\Request;
 use stdClass;
