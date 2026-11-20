@@ -2,13 +2,18 @@
 declare(strict_types=1);
 
 use App\Database\PdoTransactionManager;
+use App\Http\AuthMiddleware;
 use App\Http\JsonResponse;
 use App\Query\PdoCatalogQuery;
 use App\Repository\PdoOrderRepository;
 use App\Repository\PdoProductRepository;
+use App\Repository\PdoUserRepository;
+use App\Service\AuthService;
+use App\Service\CurrentUser;
 use App\Service\OrderService;
 use Phalcon\Db\Adapter\Pdo\Mysql;
 use Phalcon\Di\DiInterface;
+use Phalcon\Session\Manager;
 
 return static function (DiInterface $di): void {
 
@@ -52,5 +57,53 @@ return static function (DiInterface $di): void {
 
     $di->setShared('catalogQuery', function () {
         return new PdoCatalogQuery($this->get('db'));
+    });
+
+    $di->setShared('users', function () {
+        return new PdoUserRepository(
+            $this->get('db')
+        );
+    });
+
+    $di->setShared('authService', function () {
+        return new AuthService(
+            $this->get('users'),
+        );
+    });
+
+    $di->setShared('session', function () {
+        $session = new Manager([
+            'cookie_lifetime' => 0,
+            'cookie_httponly' => true,
+            'cookie_samesite' => 'Lax',
+            'cookie_secure' => false,
+            'use_strict_mode' => true,
+            'use_only_cookies' => true,
+        ]);
+
+        $session->setAdapter(new \Phalcon\Session\Adapter\Stream([
+            'save_path' => __DIR__ . '/tmp',
+        ]));
+
+        if (!$session->start()) {
+            throw new RuntimeException(
+                'Не удалось запустить сессию'
+            );
+        }
+
+        return $session;
+    });
+
+    $di->setShared('currentUser', function () {
+        return new CurrentUser(
+            $this->get('users'),
+            $this->get('session')
+        );
+    });
+
+    $di->setShared('authMiddleware', function () {
+        return new AuthMiddleware(
+            $this->get('currentUser')
+        );
     });
 };
