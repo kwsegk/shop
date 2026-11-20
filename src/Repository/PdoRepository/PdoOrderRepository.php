@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Repository;
+namespace App\Repository\PdoRepository;
 
 use App\Cart\Cart;
+use App\Repository\OrderRepository;
 use PDO;
 
 final class PdoOrderRepository implements OrderRepository

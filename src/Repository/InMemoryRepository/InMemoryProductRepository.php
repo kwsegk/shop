@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Repository;
+namespace App\Repository\InMemoryRepository;
 
 use App\Domain\Product;
+use App\Repository\ProductRepository;
 
 final class InMemoryProductRepository implements ProductRepository
 {

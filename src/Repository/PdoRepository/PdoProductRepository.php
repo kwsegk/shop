@@ -1,12 +1,13 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Repository;
+namespace App\Repository\PdoRepository;
 
 use App\Domain\Currency;
 use App\Domain\Money;
 use App\Domain\Product;
 use App\Domain\ProductStatus;
+use App\Repository\ProductRepository;
 use PDO;
 
 final class PdoProductRepository implements ProductRepository

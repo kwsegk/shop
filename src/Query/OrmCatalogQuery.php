@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace App\Query;
 
@@ -52,7 +53,7 @@ class OrmCatalogQuery implements CatalogQuery
                 'sku' => $record->sku,
                 'name' => $record->name,
                 'price' => number_format(
-                    $record->price / 100,
+                    (int) $record->price / 100,
                     2,
                     '.',
                     ''),

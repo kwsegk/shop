@@ -8,17 +8,17 @@ use App\Database\TransactionManager;
 use App\Domain\Currency;
 use App\Domain\Exception\OutOfStockException;
 use App\Domain\Money;
-use App\Repository\OrderRepository;
-use App\Repository\ProductRepository;
-use OutOfBoundsException;
-use Tests\Fake\ImmediateTransactionManager;
 use App\Domain\Product;
 use App\Domain\ProductStatus;
-use App\Repository\InMemoryProductRepository;
+use App\Repository\InMemoryRepository\InMemoryProductRepository;
+use App\Repository\OrderRepository;
+use App\Repository\ProductRepository;
 use App\Service\OrderService;
-use PHPUnit\Framework\TestCase;
-use Tests\Fake\InMemoryOrderRepository;
 use DomainException;
+use OutOfBoundsException;
+use PHPUnit\Framework\TestCase;
+use Tests\Fake\ImmediateTransactionManager;
+use Tests\Fake\InMemoryOrderRepository;
 
 final class OrderServiceTest extends TestCase{
     private ProductRepository $products;

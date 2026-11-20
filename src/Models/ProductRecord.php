@@ -14,6 +14,7 @@ class ProductRecord extends Model
     public string $currency;
     public int $stock;
     public string $status;
+    public ?int $category_id = null;
 
     public function initialize(): void
     {

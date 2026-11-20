@@ -7,6 +7,7 @@ use App\Service\AuthService;
 use App\Service\CurrentUser;
 use Phalcon\Http\Request;
 use Phalcon\Http\Response;
+use Phalcon\Http\ResponseInterface;
 use Phalcon\Session\Manager;
 use DomainException;
 
@@ -20,7 +21,7 @@ final class AuthHandler
         private Response $response,
     ) {}
 
-    public function register(): Response
+    public function register(): ResponseInterface
     {
         $body = JsonBody::read($this->request);
 
@@ -43,7 +44,7 @@ final class AuthHandler
         ]);
     }
 
-    public function login(): Response
+    public function login(): ResponseInterface
     {
         $body = JsonBody::read($this->request);
 
@@ -70,7 +71,7 @@ final class AuthHandler
         ]);
     }
 
-    public function me(): Response
+    public function me(): ResponseInterface
     {
         $user = $this->currentUser->requireUser();
 
@@ -80,7 +81,7 @@ final class AuthHandler
         ]);
     }
 
-    public function logout(): Response
+    public function logout(): ResponseInterface
     {
         $this->session->destroy();
         return $this->response->setJsonContent([

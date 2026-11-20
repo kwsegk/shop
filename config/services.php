@@ -1,19 +1,22 @@
 <?php
 declare(strict_types=1);
 
+use App\Database\OrmTransactionManager;
 use App\Database\PdoTransactionManager;
+use App\Http\AuthHandler;
 use App\Http\AuthMiddleware;
 use App\Http\JsonResponse;
 use App\Query\OrmCatalogQuery;
 use App\Query\PdoCatalogQuery;
-use App\Repository\PdoOrderRepository;
-use App\Repository\PdoProductRepository;
-use App\Repository\PdoUserRepository;
+use App\Repository\PdoRepository\PdoOrderRepository;
+use App\Repository\PdoRepository\PdoProductRepository;
+use App\Repository\PdoRepository\PdoUserRepository;
 use App\Service\AuthService;
 use App\Service\CurrentUser;
 use App\Service\OrderService;
 use Phalcon\Db\Adapter\Pdo\Mysql;
 use Phalcon\Di\DiInterface;
+use Phalcon\Session\Adapter\Stream;
 use Phalcon\Session\Manager;
 
 return static function (DiInterface $di): void {
@@ -86,9 +89,11 @@ return static function (DiInterface $di): void {
             'use_only_cookies' => true,
         ]);
 
-        $session->setAdapter(new \Phalcon\Session\Adapter\Stream([
-            'save_path' => __DIR__ . '/tmp',
-        ]));
+        $session->setAdapter(
+            new Stream([
+                'savePath' => '/tmp',
+            ])
+        );
 
         if (!$session->start()) {
             throw new RuntimeException(
@@ -111,4 +116,25 @@ return static function (DiInterface $di): void {
             $this->get('currentUser')
         );
     });
+
+    $di->setShared('catalogQuery', function () {
+        return $this->di->get('ormCatalogQuery');
+    });
+
+    $di->set('authHandler', function () {
+        return new AuthHandler(
+            $this->get('authService'),
+            $this->get('currentUser'),
+            $this->get('session'),
+            $this->get('request'),
+            $this->get('response')
+        );
+    });
+
+    $di->setShared('ormTransactions', function () {
+        return new OrmTransactionManager(
+            $this->get('ormDb')
+        );
+    });
 };
+

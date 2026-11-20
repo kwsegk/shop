@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Repository;
+namespace App\Repository\PdoRepository;
 
 use App\Domain\User;
+use App\Repository\UserRepository;
 use PDO;
 
 final class PdoUserRepository implements UserRepository
