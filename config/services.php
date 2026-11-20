@@ -4,6 +4,7 @@ declare(strict_types=1);
 use App\Database\PdoTransactionManager;
 use App\Http\AuthMiddleware;
 use App\Http\JsonResponse;
+use App\Query\OrmCatalogQuery;
 use App\Query\PdoCatalogQuery;
 use App\Repository\PdoOrderRepository;
 use App\Repository\PdoProductRepository;
@@ -55,8 +56,12 @@ return static function (DiInterface $di): void {
         );
     });
 
-    $di->setShared('catalogQuery', function () {
+    $di->setShared('pdoCatalogQuery', function () {
         return new PdoCatalogQuery($this->get('db'));
+    });
+
+    $di->setShared('ormCatalogQuery', function () {
+        return new OrmCatalogQuery($this->get('modelsManager'));
     });
 
     $di->setShared('users', function () {
