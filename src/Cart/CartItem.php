@@ -9,22 +9,31 @@ use InvalidArgumentException;
 
 final class CartItem
 {
+    public readonly Money $unitPrice;
+
     public function __construct(
         public readonly Product $product,
         public readonly int $qty,
+        ?Money $unitPrice = null,
     ) {
-        if ($qty <= 0) {
-            throw new InvalidArgumentException("Количество должно быть больше нуля, получено $qty");
+        self::validateQuantity($qty);
+        $this->unitPrice = $unitPrice ?? $product->price();
+    }
+
+    public static function validateQuantity(int $qty): void
+    {
+        if ($qty <= 0 || $qty > Product::MAX_STOCK) {
+            throw new InvalidArgumentException('Количество выходит за допустимый предел');
         }
     }
 
     public function withQty(int $qty): self
     {
-        return new self($this->product, $qty);
+        return new self($this->product, $qty, $this->unitPrice);
     }
 
     public function total(): Money
     {
-        return $this->product->price()->multiply($this->qty);
+        return $this->unitPrice->multiply($this->qty);
     }
 }

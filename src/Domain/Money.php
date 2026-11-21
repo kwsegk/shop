@@ -1,9 +1,5 @@
 <?php
 declare(strict_types=1);
-/*
- *
- *
- * */
 namespace App\Domain;
 
 use App\Domain\Exception\CurrencyMismatchException;
@@ -11,6 +7,8 @@ use InvalidArgumentException;
 
 final class Money
 {
+    public const MAX_AMOUNT = 4_294_967_295;
+
     public function __construct(
         public readonly int $amount,
         public readonly Currency $currency,
@@ -18,23 +16,24 @@ final class Money
         if ($amount < 0) {
             throw new InvalidArgumentException("Сумма не может быть отрицательной: $amount");
         }
+        if ($amount > self::MAX_AMOUNT) {
+            throw new InvalidArgumentException('Сумма превышает допустимый предел');
+        }
     }
 
     public static function of(string $value, Currency $currency): self
     {
-        if (!preg_match('/^\d+(\.\d{1,2})?$/', $value)) {
-            throw new InvalidArgumentException("Неверная сумма: $value");
+        if (!preg_match('/\A([0-9]+)(?:\.([0-9]{1,2}))?\z/', $value, $parts)) {
+            throw new InvalidArgumentException('Неверный формат суммы');
         }
 
-        $parts = explode('.', $value);
-        $rub = (int)$parts[0];
-
-        $kop = 0;
-        if (isset($parts[1])) {
-            $kop = (int)str_pad($parts[1], 2, '0');
+        $amount = ltrim($parts[1] . str_pad($parts[2] ?? '', 2, '0'), '0');
+        $max = (string) self::MAX_AMOUNT;
+        if (strlen($amount) > strlen($max) || (strlen($amount) === strlen($max) && strcmp($amount, $max) > 0)) {
+            throw new InvalidArgumentException('Сумма превышает допустимый предел');
         }
 
-        return new self($rub * 100 + $kop, $currency);
+        return new self((int) $amount, $currency);
     }
 
     public function add(Money $other): self
@@ -50,6 +49,10 @@ final class Money
 
     public function multiply(int $times): self
     {
+        if ($times < 0 || ($this->amount > 0 && $times > intdiv(self::MAX_AMOUNT, $this->amount))) {
+            throw new InvalidArgumentException('Результат умножения выходит за допустимый предел');
+        }
+
         return new self($this->amount * $times, $this->currency);
     }
 
@@ -61,9 +64,12 @@ final class Money
 
     public function format(): string
     {
-        $rub = intdiv($this->amount, 100);
-        $kop = $this->amount % 100;
-        return sprintf('%d.%02d %s', $rub, $kop, $this->currency->symbol());
+        return $this->decimal() . ' ' . $this->currency->symbol();
+    }
+
+    public function decimal(): string
+    {
+        return sprintf('%d.%02d', intdiv($this->amount, 100), $this->amount % 100);
     }
 
     private function assertSameCurrency(Money $other): void

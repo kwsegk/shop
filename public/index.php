@@ -3,55 +3,17 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use App\Http\CategoriesHandler;
 use App\Http\ErrorMapper;
-use App\Http\OrderHandler;
-use App\Http\ProductHandler;
 use Phalcon\Di\FactoryDefault;
 use Phalcon\Mvc\Micro;
-use Phalcon\Mvc\Micro\Collection;
 
 $di = new FactoryDefault();
 $configureServices = require __DIR__ . '/../config/services.php';
 $configureServices($di);
 
 $app = new Micro($di);
-$app->before(
-    $di->get('authMiddleware')
-);
-
-$products = new Collection();
-$products->setHandler(ProductHandler::class, true);
-$products->get('/products', 'index');
-$products->get('/products/', 'index');
-$products->get('/products/{sku:[A-Z]+-[0-9]+}', 'show');
-$products->put('/products/{sku:[A-Z]+-[0-9]+}/price', 'changePrice');
-$products->put('/products/{sku:[A-Z]+-[0-9]+}/stock', 'changeStock');
-$app->mount($products);
-
-$categories = new Collection();
-$categories->setHandler(CategoriesHandler::class, true);
-$categories->get('/categories', 'index');
-$categories->get('/categories/', 'index');
-$app->mount($categories);
-
-$orders = new Collection();
-$orders->setHandler(OrderHandler::class, true);
-$orders->post('/orders', 'placeOrder');
-$orders->post('/orders/', 'placeOrder');
-$app->mount($orders);
-
-$auth = new Collection();
-$auth->setHandler(
-    AuthHandler::class,
-    true
-);
-$auth->setPrefix('/auth');
-$auth->post('/register', 'register');
-$auth->post('/login', 'login');
-$auth->get('/me', 'me');
-$auth->post('/logout', 'logout');
-$app->mount($auth);
+$configureRoutes = require __DIR__ . '/../config/routes.php';
+$configureRoutes($app, $di);
 
 $app->notFound(function () use ($app) {
     $app->response->setStatusCode(404);

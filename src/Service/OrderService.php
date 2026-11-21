@@ -24,12 +24,16 @@ final class OrderService
             throw new DomainException('Нельзя оформить пустую корзину');
         }
 
-        return $this->transactions->transactional(function () use ($cart): int {
-            foreach ($cart as $sku => $item) {
+        $cart->total();
+        $items = iterator_to_array($cart);
+        ksort($items, SORT_STRING);
+
+        return $this->transactions->transactional(function () use ($cart, $items): int {
+            foreach ($items as $sku => $item) {
                 $product = $this->products->findBySkuForUpdate($sku)
                     ?? throw new OutOfBoundsException("Товар $sku не найден");
-                $product->reserve($item->qty);
-                $this->products->save($product);
+                $product->reserve($item->qty, $item->unitPrice);
+                $this->products->updateStock($product);
             }
             return $this->orders->add($cart);
         });

@@ -1,12 +1,14 @@
 <?php
+declare(strict_types=1);
 
 namespace App\Database;
 
-use Throwable;
 use PDO;
-class PdoTransactionManager implements TransactionManager
+use Throwable;
+
+final class PdoTransactionManager implements TransactionManager
 {
-    public function __construct(private PDO $pdo) {}
+    public function __construct(private readonly PDO $pdo) {}
 
     public function transactional(callable $work): mixed
     {
@@ -16,7 +18,9 @@ class PdoTransactionManager implements TransactionManager
             $this->pdo->commit();
             return $result;
         } catch (Throwable $e) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $e;
         }
     }

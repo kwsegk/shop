@@ -1,13 +1,19 @@
 <?php
 declare(strict_types=1);
 
-$host = getenv('DB_HOST') ?: '127.0.0.1';
-$port = getenv('DB_PORT') ?: '3306';
+$config = require __DIR__ . '/config/database.php';
+$dsn = sprintf(
+    'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+    $config['host'],
+    $config['port'],
+    $config['dbname'],
+    $config['charset']
+);
 
 return new PDO(
-    "mysql:host=$host;port=$port;dbname=shop_day5;charset=utf8mb4",
-    'shop',
-    'secret',
+    $dsn,
+    $config['username'],
+    $config['password'],
     [
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

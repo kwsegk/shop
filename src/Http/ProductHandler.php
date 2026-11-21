@@ -5,38 +5,30 @@ namespace App\Http;
 
 use App\Domain\Money;
 use App\Domain\Product;
+use App\Repository\ProductRepository;
 use InvalidArgumentException;
 use OutOfBoundsException;
-use Phalcon\Di\Injectable;
+use Phalcon\Http\Request;
+use Phalcon\Http\ResponseInterface;
 
-final class ProductHandler extends Injectable
+final class ProductHandler
 {
-    public function index()
-    {
-        $page = $this->positiveIntQuery('page', 1, 100000);
-        $limit = $this->positiveIntQuery('limit', 20, 100);
-        $category = $this->request->getQuery('category');
+    public function __construct(
+        private readonly ProductRepository $products,
+        private readonly Request $request,
+        private readonly ResponseInterface $response,
+    ) {}
 
-        if ($category !== null && (!is_string($category) || $category === '')) {
-            throw new InvalidArgumentException('category должна быть непустой строкой');
-        }
-
-        $offset = ($page - 1) * $limit;
-        $catalog = $this->di->get('catalogQuery');
-        return $this->response->setJsonContent([
-            'page' => $page,
-            'limit' => $limit,
-            'items' => $catalog->products($limit, $offset, $category),
-        ]);
-    }
-
-    public function show(string $sku)
+    public function show(string $sku): ResponseInterface
     {
         $product = $this->findOrFail($sku);
+        if (!$product->status()->canBeSold()) {
+            throw HttpException::notFound("Товар $sku");
+        }
         return $this->response->setJsonContent($this->toArray($product));
     }
 
-    public function changePrice(string $sku)
+    public function changePrice(string $sku): ResponseInterface
     {
         $body = JsonBody::read($this->request);
         $price = $body['price'] ?? null;
@@ -46,11 +38,11 @@ final class ProductHandler extends Injectable
 
         $product = $this->findOrFail($sku);
         $product->changePrice(Money::of($price, $product->price()->currency));
-        $this->products->save($product);
-        return $this->response->setJsonContent($this->toArray($product));
+        $this->products->updatePrice($product);
+        return $this->response->setJsonContent($this->toArray($this->findOrFail($sku)));
     }
 
-    public function changeStock(string $sku)
+    public function changeStock(string $sku): ResponseInterface
     {
         $body = JsonBody::read($this->request);
         $stock = $body['stock'] ?? null;
@@ -60,8 +52,8 @@ final class ProductHandler extends Injectable
 
         $product = $this->findOrFail($sku);
         $product->changeStock($stock);
-        $this->products->save($product);
-        return $this->response->setJsonContent($this->toArray($product));
+        $this->products->updateStock($product);
+        return $this->response->setJsonContent($this->toArray($this->findOrFail($sku)));
     }
 
     private function findOrFail(string $sku): Product
@@ -75,26 +67,9 @@ final class ProductHandler extends Injectable
         return [
             'sku' => $product->sku,
             'name' => $product->name(),
-            'price' => $product->price()->format(),
+            'price' => $product->price()->decimal(),
+            'currency' => $product->price()->currency->value,
             'stock' => $product->stock(),
         ];
-    }
-
-    private function positiveIntQuery(string $name, int $default, int $max): int
-    {
-        $raw = $this->request->getQuery($name);
-        if ($raw === null) {
-            return $default;
-        }
-
-        $value = filter_var($raw, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 1, 'max_range' => $max],
-        ]);
-        if ($value === false) {
-            throw new InvalidArgumentException(
-                "$name должно быть целым числом от 1 до $max"
-            );
-        }
-        return $value;
     }
 }

@@ -8,8 +8,6 @@ use App\Domain\User;
 use App\Repository\UserRepository;
 use DomainException;
 use InvalidArgumentException;
-use PDOException;
-use PharIo\Manifest\InvalidEmailException;
 
 final class AuthService
 {
@@ -19,17 +17,17 @@ final class AuthService
 
     public function register(
         string $email,
-        string $password
+        #[\SensitiveParameter] string $password
     ): User
     {
         $email = strtolower(trim($email));
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if (strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new InvalidArgumentException('Некорректный email');
         }
 
-        if (strlen($password) < 12) {
-            throw new InvalidArgumentException('Пароль должен содержать минимум 12 байт');
+        if (strlen($password) < 12 || strlen($password) > 72 || str_contains($password, "\0")) {
+            throw new InvalidArgumentException('Пароль должен содержать от 12 до 72 байт, без нулевых байтов');
         }
 
         $hash = password_hash(
@@ -37,30 +35,17 @@ final class AuthService
             PASSWORD_DEFAULT
         );
 
-        try {
-            return $this->users->create(
-                $email,
-                $hash
-            );
-        } catch (PDOException $e) {
-            if ($e->getCode() === '23000') {
-                throw new DomainException(
-                    'Не удалось зарегистрировать пользователя',
-                    0,
-                    $e
-                );
-            }
-
-            throw $e;
-        }
-
+        return $this->users->create($email, $hash);
     }
 
     public function login(
         string $email,
-        string $password
+        #[\SensitiveParameter] string $password
     ): User{
         $email = strtolower(trim($email));
+        if (strlen($email) > 254 || str_contains($password, "\0")) {
+            throw new DomainException('Неверный email или пароль');
+        }
 
         $user = $this->users->findByEmail($email);
 

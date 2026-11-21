@@ -24,4 +24,14 @@ final class InMemoryProductRepository implements ProductRepository
     {
         $this->items[$product->sku] = $product;
     }
+
+    public function updatePrice(Product $product): void
+    {
+        $this->items[$product->sku]->changePrice($product->price());
+    }
+
+    public function updateStock(Product $product): void
+    {
+        $this->items[$product->sku]->changeStock($product->stock());
+    }
 }

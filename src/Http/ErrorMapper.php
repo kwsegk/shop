@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Domain\Exception\OutOfStockException;
+use App\Domain\Exception\EmailAlreadyRegistered;
 use App\Domain\Exception\ProductNotSellableException;
 use App\Domain\Exception\ShopException;
 use DomainException;
@@ -26,6 +27,7 @@ final class ErrorMapper
             $e instanceof JsonException => [400, ['error' => 'Некорректный JSON']],
             $e instanceof OutOfBoundsException => [404, ['error' => $e->getMessage()]],
             $e instanceof OutOfStockException,
+                $e instanceof EmailAlreadyRegistered,
                 $e instanceof ProductNotSellableException => [409, ['error' => $e->getMessage()]],
             $e instanceof ShopException,
                 $e instanceof InvalidArgumentException,

@@ -4,12 +4,15 @@ declare(strict_types=1);
 namespace App\Domain;
 
 use App\Domain\Exception\OutOfStockException;
+use App\Domain\Exception\CurrencyMismatchException;
 use App\Domain\Exception\ProductNotSellableException;
 use InvalidArgumentException;
 
 final class Product
 {
     use HasTimestamps;
+
+    public const MAX_STOCK = 4_294_967_295;
 
     private static int $created = 0;
 
@@ -24,9 +27,7 @@ final class Product
         if (trim($name) === '') {
             throw new InvalidArgumentException('Пустое название');
         }
-        if ($stock < 0) {
-            throw new InvalidArgumentException('Остаток не может быть отрицательным');
-        }
+        self::validateStock($stock);
         self::$created++;
         $this->touch();
     }
@@ -65,13 +66,11 @@ final class Product
 
     public function changeStock(int $newStock): void
     {
-        if ($newStock < 0) {
-            throw new InvalidArgumentException("Склад не может быть отрицательным: $newStock");
-        }
+        self::validateStock($newStock);
         $this->stock = $newStock;
         $this->touch();
     }
-    public function reserve(int $qty): Money
+    public function reserve(int $qty, ?Money $unitPrice = null): Money
     {
         if (!$this->status->canBeSold()) {
             throw ProductNotSellableException::withStatus($this->sku, $this->status);
@@ -85,9 +84,21 @@ final class Product
             throw OutOfStockException::forProduct($this->sku, $qty, $this->stock);
         }
 
+        $unitPrice ??= $this->price;
+        if ($unitPrice->currency !== $this->price->currency) {
+            throw CurrencyMismatchException::between($unitPrice->currency, $this->price->currency);
+        }
+        $total = $unitPrice->multiply($qty);
         $this->stock -= $qty;
         $this->touch();
-        return $this->price->multiply($qty);
+        return $total;
+    }
+
+    private static function validateStock(int $stock): void
+    {
+        if ($stock < 0 || $stock > self::MAX_STOCK) {
+            throw new InvalidArgumentException('Остаток выходит за допустимый предел');
+        }
     }
 
     public static function CreatedCount(): int

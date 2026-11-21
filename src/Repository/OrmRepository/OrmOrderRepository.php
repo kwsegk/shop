@@ -9,10 +9,13 @@ use App\Models\ProductRecord;
 use App\Repository\OrderRepository;
 
 use App\Cart\Cart;
+use Phalcon\Mvc\Model\ManagerInterface;
 use RuntimeException;
 
 class OrmOrderRepository implements OrderRepository
 {
+    public function __construct(private ManagerInterface $models) {}
+
     public function add(Cart $cart): int
     {
         $total = $cart->total();
@@ -24,28 +27,33 @@ class OrmOrderRepository implements OrderRepository
             throw new RuntimeException('Order not saved');
         }
 
-        foreach ($cart as $sku => $item)
-        {
-            $productRecord = ProductRecord::findFirst([
-                'conditions' => 'sku = :sku:',
-                'bind' => [
-                    'sku' => $sku
-                ]
-            ]);
+        $bind = [];
+        $placeholders = [];
+        foreach ($cart as $sku => $item) {
+            $key = 'sku' . count($bind);
+            $bind[$key] = $sku;
+            $placeholders[] = ':' . $key . ':';
+        }
 
-            if (empty($productRecord)) {
-                throw new RuntimeException('Товар не найден');
-            }
+        $rows = $this->models->executeQuery(
+            'SELECT id, sku FROM [' . ProductRecord::class . '] WHERE sku IN (' . implode(', ', $placeholders) . ')',
+            $bind
+        );
+        $productIds = [];
+        foreach ($rows as $row) {
+            $productIds[$row->sku] = (int) $row->id;
+        }
 
+        foreach ($cart as $sku => $item) {
             $orderItem = new OrderItemRecord();
             $orderItem->order_id = $order->id;
-            $orderItem->product_id = $productRecord->id;
+            $orderItem->product_id = $productIds[$sku] ?? throw new RuntimeException('Товар не найден');
             $orderItem->sku = $sku;
             $orderItem->qty = $item->qty;
-            $orderItem->price_amount = $item->product->prict()->amount;
+            $orderItem->price_amount = $item->unitPrice->amount;
 
             if (!$orderItem->save()) {
-                throw new RuntimeException('Заказ не был сохранеён');
+                throw new RuntimeException('Позиция заказа не сохранена');
             }
         }
 

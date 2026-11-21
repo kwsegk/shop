@@ -3,38 +3,21 @@ declare(strict_types=1);
 
 namespace App\Repository\PdoRepository;
 
+use App\Domain\Exception\EmailAlreadyRegistered;
 use App\Domain\User;
+use App\Domain\UserRole;
 use App\Repository\UserRepository;
 use PDO;
+use PDOException;
 
 final class PdoUserRepository implements UserRepository
 {
 
-    public function __construct(
-        private PDO $pdo,
-    ){}
+    public function __construct(private readonly PDO $pdo) {}
+
     public function findByEmail(string $email): ?User
     {
-        $stmt = $this->pdo->prepare(
-            'SELECT id, email, password_hash
-            FROM users 
-            WHERE email = :email'
-        );
-
-        $stmt->execute([
-            'email' => $email,
-        ]);
-
-        $row = $stmt->fetch();
-        if (!$row) {
-            return null;
-        }
-
-        return new User(
-            (int)$row['id'],
-            $row['email'],
-            $row['password_hash'],
-        );
+        return $this->findOne('email = ?', $email);
     }
 
     public function create(string $email, string $passwordHash): User
@@ -44,10 +27,17 @@ final class PdoUserRepository implements UserRepository
              VALUES (:email, :password_hash)'
         );
 
-        $stmt->execute([
-            'email' => $email,
-            'password_hash' => $passwordHash,
-        ]);
+        try {
+            $stmt->execute([
+                'email' => $email,
+                'password_hash' => $passwordHash,
+            ]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                throw new EmailAlreadyRegistered('Этот email уже зарегистрирован', 0, $e);
+            }
+            throw $e;
+        }
 
         return new User(
             (int) $this->pdo->lastInsertId(),
@@ -58,14 +48,13 @@ final class PdoUserRepository implements UserRepository
 
     public function findById(int $id): ?User
     {
-        $stmt = $this->pdo->prepare(
-            'SELECT id, email, password_hash
-         FROM users
-         WHERE id = :id'
-        );
+        return $this->findOne('id = ?', $id);
+    }
 
-        $stmt->execute(['id' => $id]);
-
+    private function findOne(string $condition, int|string $value): ?User
+    {
+        $stmt = $this->pdo->prepare('SELECT id, email, password_hash, role FROM users WHERE ' . $condition);
+        $stmt->execute([$value]);
         $row = $stmt->fetch();
 
         if ($row === false) {
@@ -75,8 +64,8 @@ final class PdoUserRepository implements UserRepository
         return new User(
             (int) $row['id'],
             $row['email'],
-            $row['password_hash']
+            $row['password_hash'],
+            UserRole::from($row['role']),
         );
     }
-
 }

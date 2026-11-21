@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Query;
 
+use App\Domain\Currency;
+use App\Domain\Money;
 use PDO;
 
 final class PdoCatalogQuery implements CatalogQuery
@@ -21,6 +23,7 @@ final class PdoCatalogQuery implements CatalogQuery
                 p.sku,
                 p.name,
                 p.price_amount,
+                p.currency,
                 p.stock,
                 c.name AS category
             FROM products p
@@ -53,15 +56,12 @@ final class PdoCatalogQuery implements CatalogQuery
         $items = [];
 
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $price = new Money((int) $row['price_amount'], Currency::from($row['currency']));
             $items[] = [
                 'sku' => $row['sku'],
                 'name' => $row['name'],
-                'price' => number_format(
-                    (int) $row['price_amount'] / 100,
-                    2,
-                    '.',
-                    ''
-                ),
+                'price' => $price->decimal(),
+                'currency' => $row['currency'],
                 'stock' => (int) $row['stock'],
                 'category' => $row['category'],
             ];

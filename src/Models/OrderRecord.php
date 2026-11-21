@@ -10,12 +10,13 @@ class OrderRecord extends Model
     public ?int $id = null;
     public int $total_amount;
     public string $currency;
-    public string $created_at;
+    public ?string $created_at = null;
 
     public function initialize()
     {
         $this->setSource('orders');
         $this->setConnectionService('ormDb');
+        $this->skipAttributesOnCreate(['created_at']);
 
         $this->hasMany(
             'id',

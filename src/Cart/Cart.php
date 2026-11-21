@@ -6,6 +6,7 @@ namespace App\Cart;
 use App\Domain\Currency;
 use App\Domain\Money;
 use App\Domain\Product;
+use App\Checkout;
 use Countable;
 use App\Domain\Exception\CurrencyMismatchException;
 use IteratorAggregate;
@@ -17,10 +18,11 @@ final class Cart implements Countable, IteratorAggregate, JsonSerializable
 {
     private array $items = [];
 
-    public function __construct(private Currency $currency) {}
+    public function __construct(private Currency $currency, private ?Checkout $checkout = null) {}
 
     public function add(Product $product, int $qty = 1): void
     {
+        CartItem::validateQuantity($qty);
         if ($product->price()->currency !== $this->currency) {
             throw CurrencyMismatchException::between($this->currency, $product->price()->currency);
         }
@@ -43,7 +45,7 @@ final class Cart implements Countable, IteratorAggregate, JsonSerializable
         foreach ($this->items as $item) {
             $total = $total->add($item->total());
         }
-        return $total;
+        return $this->checkout?->total($total) ?? $total;
     }
 
     public function count(): int

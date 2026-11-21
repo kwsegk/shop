@@ -3,29 +3,26 @@ declare(strict_types=1);
 
 namespace App\Http;
 
-use App\Service\CurrentUser;
 use Phalcon\Mvc\Micro;
+use Phalcon\Mvc\Micro\MiddlewareInterface;
 
-final class AuthMiddleware
+final class AuthMiddleware implements MiddlewareInterface
 {
-    public function __construct(
-        private CurrentUser $currentUser
-    ) {}
+    /** @param array<string, RouteAccess> $accessByRoute */
+    public function __construct(private readonly array $accessByRoute) {}
 
-    public function __invoke(Micro $app): bool
+    public function call(Micro $app): bool
     {
-        $path = parse_url(
-            $app->request->getURI(),
-            PHP_URL_PATH
-        );
+        $routeId = $app->getRouter()->getMatchedRoute()?->getRouteId();
+        $access = $this->accessByRoute[$routeId] ?? null;
 
-        $method = $app->request->getMethod();
-
-        if ($method !== 'GET' || $path !== '/auth/me') {
-            return true;
+        if ($access === RouteAccess::Admin) {
+            $user = $app->getSharedService('currentUser')->requireUser();
+            $app->getSharedService('authorization')->requireAdmin($user);
+            $app->getSharedService('csrf')->requireForSession();
+        } elseif ($access === RouteAccess::CsrfForSession && isset($_COOKIE[session_name()])) {
+            $app->getSharedService('csrf')->requireForSession();
         }
-
-        $this->currentUser->requireUser();
 
         return true;
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Query;
 
 use App\Domain\ProductStatus;
+use App\Domain\Currency;
+use App\Domain\Money;
 use App\Models\CategoryRecord;
 use App\Models\ProductRecord;
 use App\Query\CatalogQuery;
@@ -23,6 +25,7 @@ class OrmCatalogQuery implements CatalogQuery
             'sku'=>'p.sku',
             'name'=>'p.name',
             'price'=>'p.price_amount',
+            'currency' => 'p.currency',
             'stock'=>'p.stock',
             'category'=>'c.name',
         ])->from([
@@ -49,14 +52,12 @@ class OrmCatalogQuery implements CatalogQuery
         $items = [];
 
         foreach ($records as $record) {
+            $price = new Money((int) $record->price, Currency::from($record->currency));
             $items[] = [
                 'sku' => $record->sku,
                 'name' => $record->name,
-                'price' => number_format(
-                    (int) $record->price / 100,
-                    2,
-                    '.',
-                    ''),
+                'price' => $price->decimal(),
+                'currency' => $record->currency,
                 'stock' => (int) $record->stock,
                 'category' => $record->category,
             ];

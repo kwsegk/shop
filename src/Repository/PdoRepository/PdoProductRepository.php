@@ -43,6 +43,18 @@ final class PdoProductRepository implements ProductRepository
         ]);
     }
 
+    public function updatePrice(Product $product): void
+    {
+        $this->pdo->prepare('UPDATE products SET price_amount = ? WHERE sku = ?')
+            ->execute([$product->price()->amount, $product->sku]);
+    }
+
+    public function updateStock(Product $product): void
+    {
+        $this->pdo->prepare('UPDATE products SET stock = ? WHERE sku = ?')
+            ->execute([$product->stock(), $product->sku]);
+    }
+
     private function fetchOne(string $sql, string $sku): ?Product
     {
         $stmt = $this->pdo->prepare($sql);

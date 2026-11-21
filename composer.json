@@ -2,7 +2,9 @@
   "name": "egor/shop-core",
   "version": "1.0.0",
   "require": {
-    "php": ">=8.3"
+    "php": ">=8.4.1",
+    "ext-phalcon": "5.23.*",
+    "ext-pdo_mysql": "*"
   },
   "autoload": {
     "psr-4": {

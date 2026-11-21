@@ -4,20 +4,27 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Cart\Cart;
+use App\Checkout;
+use App\Discount\DiscountFactory;
 use App\Domain\Currency;
 use App\Repository\ProductRepository;
 use App\Service\OrderService;
 use InvalidArgumentException;
 use OutOfBoundsException;
-use Phalcon\Di\Injectable;
+use Phalcon\Http\Request;
+use Phalcon\Http\ResponseInterface;
+use stdClass;
 
-/**
- * @property ProductRepository $products
- * @property OrderService $orderService
- */
-final class OrderHandler extends Injectable
+final class OrderHandler
 {
-    public function placeOrder()
+    public function __construct(
+        private readonly ProductRepository $products,
+        private readonly OrderService $orderService,
+        private readonly Request $request,
+        private readonly ResponseInterface $response,
+    ) {}
+
+    public function placeOrder(): ResponseInterface
     {
         $body = JsonBody::read($this->request);
 
@@ -33,13 +40,17 @@ final class OrderHandler extends Injectable
             throw new InvalidArgumentException('Поле items обязательно: непустой список позиций');
         }
 
-        $cart = new Cart($currency);
+        $promo = $body['promoCode'] ?? null;
+        if ($promo !== null && !is_string($promo)) {
+            throw new InvalidArgumentException('Поле promoCode должно быть строкой');
+        }
+        $cart = new Cart($currency, new Checkout(DiscountFactory::fromPromoCode($promo)));
         foreach ($items as $i => $item) {
-            if (!is_array($item) || array_is_list($item)) {
+            if (!$item instanceof stdClass) {
                 throw new InvalidArgumentException("items[$i] должен быть объектом с sku и qty");
             }
-            $sku = $item['sku'] ?? null;
-            $qty = $item['qty'] ?? null;
+            $sku = $item->sku ?? null;
+            $qty = $item->qty ?? null;
             if (!is_string($sku) || $sku === '' || !is_int($qty) || $qty <= 0) {
                 throw new InvalidArgumentException(
                     "items[$i]: нужны sku (непустая строка) и qty (положительное целое число)"

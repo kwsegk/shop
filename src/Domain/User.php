@@ -9,9 +9,10 @@ final class User
         public readonly int $id,
         public readonly string $email,
         private string $passwordHash,
+        public readonly UserRole $role = UserRole::User,
     ) {}
 
-    public function verifyPassword(string $password): bool
+    public function verifyPassword(#[\SensitiveParameter] string $password): bool
     {
         return password_verify($password, $this->passwordHash);
     }

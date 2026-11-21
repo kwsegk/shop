@@ -6,6 +6,7 @@ namespace App\Repository\PdoRepository;
 use App\Cart\Cart;
 use App\Repository\OrderRepository;
 use PDO;
+use RuntimeException;
 
 final class PdoOrderRepository implements OrderRepository
 {
@@ -25,7 +26,10 @@ final class PdoOrderRepository implements OrderRepository
      WHERE sku = ?'
         );
         foreach ($cart as $sku => $item) {
-            $stmt->execute([$orderId, $item->qty, $item->product->price()->amount, $sku]);
+            $stmt->execute([$orderId, $item->qty, $item->unitPrice->amount, $sku]);
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException("Позиция $sku не сохранена");
+            }
         }
         return $orderId;
     }

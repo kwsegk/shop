@@ -12,4 +12,8 @@ interface ProductRepository
     public function findBySkuForUpdate(string $sku): ?Product;
 
     public function save(Product $product): void;
+
+    public function updatePrice(Product $product): void;
+
+    public function updateStock(Product $product): void;
 }
