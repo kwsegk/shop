@@ -37,6 +37,7 @@ function send(
     int $status,
     array|string|null $data = null,
     ?string $csrf = null,
+    array $extraHeaders = [],
 ): array {
     global $baseUrl;
     $headers = [];
@@ -50,7 +51,7 @@ function send(
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_TIMEOUT => 10,
         CURLOPT_POSTFIELDS => is_array($data) ? json_encode($data, JSON_THROW_ON_ERROR) : $data,
-        CURLOPT_HTTPHEADER => $requestHeaders,
+        CURLOPT_HTTPHEADER => [...$requestHeaders, ...$extraHeaders],
         CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
             if (str_contains($line, ':')) {
                 [$name, $value] = explode(':', $line, 2);
@@ -115,9 +116,16 @@ send($user, 'POST', '/auth/register', 422, ['email' => 'invalid-email', 'passwor
 send($guest, 'POST', '/auth/register', 422, [
     'email' => 'long@example.test', 'password' => str_repeat('A', 73),
 ]);
-send($user, 'POST', '/auth/login', 401, ['email' => $userCredentials['email'], 'password' => 'wrong password']);
-[$login, $loginHeaders] = send($user, 'POST', '/auth/login', 200, $userCredentials);
+[, $csrfHeaders] = send($guest, 'GET', '/auth/csrf', 200);
+check(str_contains($csrfHeaders['cache-control'][0] ?? '', 'no-store'), 'Guest token must not be cached');
+send($user, 'POST', '/auth/login', 403, $userCredentials);
+[$guestCsrf] = send($user, 'GET', '/auth/csrf', 200);
+send($guest, 'POST', '/auth/login', 403, $userCredentials, $guestCsrf['csrfToken']);
+send($user, 'POST', '/auth/login', 401, ['email' => $userCredentials['email'], 'password' => 'wrong password'], $guestCsrf['csrfToken']);
+[$login, $loginHeaders] = send($user, 'POST', '/auth/login', 200, $userCredentials, $guestCsrf['csrfToken']);
 check(($loginHeaders['set-cookie'][0] ?? '') !== '' && $loginHeaders['set-cookie'][0] !== $cookie, 'Session ID did not rotate');
+check($login['csrfToken'] !== $guestCsrf['csrfToken'], 'Guest CSRF token must rotate after login');
+send($user, 'POST', '/auth/login', 403, $userCredentials, $guestCsrf['csrfToken']);
 [$me] = send($user, 'GET', '/auth/me', 200);
 check($me['email'] === $userCredentials['email'] && $me['csrfToken'] === $login['csrfToken'], 'Session was not loaded');
 send($user, 'PUT', '/products/MUG-01/price', 403, ['price' => '15.50'], $me['csrfToken']);
@@ -125,7 +133,8 @@ send($user, 'PUT', '/products/MUG-01/stock', 403, ['stock' => 8], $me['csrfToken
 
 send($admin, 'POST', '/auth/register', 201, $adminCredentials);
 $db->prepare("UPDATE users SET role='admin' WHERE email=?")->execute([$adminCredentials['email']]);
-[$loggedAdmin] = send($admin, 'POST', '/auth/login', 200, $adminCredentials);
+[$adminGuestCsrf] = send($admin, 'GET', '/auth/csrf', 200);
+[$loggedAdmin] = send($admin, 'POST', '/auth/login', 200, $adminCredentials, $adminGuestCsrf['csrfToken']);
 $token = $loggedAdmin['csrfToken'];
 send($admin, 'PUT', '/products/MUG-01/price', 403, ['price' => '15.50'], 'invalid');
 send($admin, 'PUT', '/products/MUG-01/stock', 403, ['stock' => 8]);
@@ -216,9 +225,16 @@ $seconds = time() % 60;
 if ($seconds >= 55) {
     sleep(60 - $seconds);
 }
+$anonymous = curl_init();
+curl_setopt($anonymous, CURLOPT_COOKIEFILE, '');
+[$anonymousCsrf] = send($anonymous, 'GET', '/auth/csrf', 200);
 for ($attempt = 0; $attempt < 5; $attempt++) {
-    send($guest, 'POST', '/auth/login', 401, ['email' => 'absent@example.test', 'password' => 'invalid']);
+    send(
+        $anonymous, 'POST', '/auth/login', 401, ['email' => 'absent@example.test', 'password' => 'invalid'],
+        $anonymousCsrf['csrfToken'],
+        ['X-Forwarded-For: 192.0.2.' . ($attempt + 10)],
+    );
 }
-[, $limited] = send($guest, 'POST', '/auth/login', 429, $adminCredentials);
+[, $limited] = send($anonymous, 'POST', '/auth/login', 429, $adminCredentials, $anonymousCsrf['csrfToken']);
 check((int) ($limited['retry-after'][0] ?? 0) > 0, '429 missing Retry-After');
 echo "HTTP/MySQL scenarios passed.\n";

@@ -5,6 +5,7 @@ use App\Database\OrmTransactionManager;
 use App\Database\PdoTransactionManager;
 use App\Http\AuthHandler;
 use App\Http\CatalogHandler;
+use App\Http\ClientConnection;
 use App\Http\CsrfProtection;
 use App\Http\JsonResponse;
 use App\Http\OrderHandler;
@@ -24,7 +25,10 @@ use App\Service\OrderService;
 use Phalcon\Db\Adapter\Pdo\Mysql;
 use Phalcon\Di\DiInterface;
 use Phalcon\Session\Adapter\Stream;
+use Phalcon\Session\Adapter\Redis as RedisSession;
 use Phalcon\Session\Manager;
+use Phalcon\Storage\AdapterFactory;
+use Phalcon\Storage\SerializerFactory;
 
 return static function (DiInterface $di): void {
     $storage = getenv('ORDER_STORAGE') ?: 'pdo';
@@ -90,23 +94,40 @@ return static function (DiInterface $di): void {
         );
     });
 
+    $di->setShared('clientConnection', function () {
+        return ClientConnection::fromServer($_SERVER, getenv('TRUSTED_PROXIES') ?: '');
+    });
+
     $di->setShared('session', function () {
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/',
-            'secure' => $this->get('request')->isSecure() || getenv('SESSION_COOKIE_SECURE') === '1',
+            'secure' => $this->get('clientConnection')->https || getenv('SESSION_COOKIE_SECURE') === '1',
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
         $session = new Manager();
 
-        $session->setAdapter(
-            new Stream([
+        $adapter = match (getenv('SESSION_DRIVER') ?: 'stream') {
+            'stream' => new Stream([
                 'savePath' => getenv('SESSION_SAVE_PATH') ?: sys_get_temp_dir(),
-            ])
-        );
+            ]),
+            'redis' => new RedisSession(new AdapterFactory(new SerializerFactory()), [
+                'host' => getenv('SESSION_REDIS_HOST') ?: 'redis',
+                'port' => (int) (getenv('SESSION_REDIS_PORT') ?: 6379),
+                'auth' => getenv('SESSION_REDIS_PASSWORD') ?: '',
+                'prefix' => getenv('SESSION_REDIS_PREFIX') ?: 'shop-session-',
+                'lifetime' => (int) ini_get('session.gc_maxlifetime'),
+                'connectTimeout' => 2.0,
+                'readTimeout' => 2.0,
+                'lockingEnabled' => true,
+                'lockExpiry' => 60,
+            ]),
+            default => throw new InvalidArgumentException('SESSION_DRIVER должен быть stream или redis'),
+        };
+        $session->setAdapter($adapter);
 
         if (!$session->start()) {
             throw new RuntimeException(
@@ -161,7 +182,8 @@ return static function (DiInterface $di): void {
             $this->get('request'),
             $this->get('response'),
             $this->get('csrf'),
-            $this->get('loginRateLimiter')
+            $this->get('loginRateLimiter'),
+            $this->get('clientConnection')
         );
     });
 

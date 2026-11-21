@@ -22,11 +22,30 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-secret}
       ORDER_STORAGE: ${ORDER_STORAGE:-pdo}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      SESSION_DRIVER: ${SESSION_DRIVER:-redis}
+      SESSION_REDIS_HOST: ${SESSION_REDIS_HOST:-redis}
+      SESSION_REDIS_PORT: ${SESSION_REDIS_PORT:-6379}
+      SESSION_REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD:-}
+      SESSION_REDIS_PREFIX: ${SESSION_REDIS_PREFIX:-shop-session-}
     depends_on:
       mysql:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - session-data:/data
 
   migrate:
     image: shop-local-php
@@ -64,3 +83,4 @@ services:
 
 volumes:
   db-data:
+  session-data:

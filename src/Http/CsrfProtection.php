@@ -4,11 +4,11 @@ declare(strict_types=1);
 namespace App\Http;
 
 use Phalcon\Http\Request;
-use Phalcon\Session\Manager;
+use Phalcon\Session\ManagerInterface;
 
 final class CsrfProtection
 {
-    public function __construct(private Manager $session, private Request $request) {}
+    public function __construct(private ManagerInterface $session, private Request $request) {}
 
     public function token(): string
     {
@@ -22,10 +22,13 @@ final class CsrfProtection
 
     public function requireForSession(): void
     {
-        if (!$this->session->has('user_id')) {
-            return;
+        if ($this->session->has('user_id')) {
+            $this->requireValidToken();
         }
+    }
 
+    public function requireValidToken(): void
+    {
         $token = $this->session->get('csrf_token');
         if (!is_string($token) || !hash_equals($token, $this->request->getHeader('X-CSRF-Token'))) {
             throw new HttpException(403, 'Недействительный CSRF-токен');

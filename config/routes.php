@@ -14,19 +14,20 @@ use Phalcon\Mvc\Micro;
 return static function (Micro $app, DiInterface $di): void {
     $product = '/products/{sku:[A-Z]+-[0-9]+}';
     $routes = [
-        ['get', '/products', CatalogHandler::class, 'products'],
-        ['get', '/products/', CatalogHandler::class, 'products'],
-        ['get', $product, ProductHandler::class, 'show'],
+        ['get', '/products', CatalogHandler::class, 'products', RouteAccess::Public],
+        ['get', '/products/', CatalogHandler::class, 'products', RouteAccess::Public],
+        ['get', $product, ProductHandler::class, 'show', RouteAccess::Public],
         ['put', $product . '/price', ProductHandler::class, 'changePrice', RouteAccess::Admin],
         ['put', $product . '/stock', ProductHandler::class, 'changeStock', RouteAccess::Admin],
-        ['get', '/categories', CatalogHandler::class, 'categories'],
-        ['get', '/categories/', CatalogHandler::class, 'categories'],
+        ['get', '/categories', CatalogHandler::class, 'categories', RouteAccess::Public],
+        ['get', '/categories/', CatalogHandler::class, 'categories', RouteAccess::Public],
         ['post', '/orders', OrderHandler::class, 'placeOrder', RouteAccess::CsrfForSession],
         ['post', '/orders/', OrderHandler::class, 'placeOrder', RouteAccess::CsrfForSession],
-        ['post', '/auth/register', AuthHandler::class, 'register'],
-        ['post', '/auth/login', AuthHandler::class, 'login'],
-        ['get', '/auth/me', AuthHandler::class, 'me'],
-        ['post', '/auth/logout', AuthHandler::class, 'logout'],
+        ['get', '/auth/csrf', AuthHandler::class, 'csrfToken', RouteAccess::Public],
+        ['post', '/auth/register', AuthHandler::class, 'register', RouteAccess::CsrfForSession],
+        ['post', '/auth/login', AuthHandler::class, 'login', RouteAccess::Csrf],
+        ['get', '/auth/me', AuthHandler::class, 'me', RouteAccess::Authenticated],
+        ['post', '/auth/logout', AuthHandler::class, 'logout', RouteAccess::CsrfForSession],
     ];
 
     $allowedMethods = [];
@@ -34,26 +35,26 @@ return static function (Micro $app, DiInterface $di): void {
         $allowedMethods[$path][] = strtoupper($method);
     }
 
+    $accessByRoute = [];
     // Phalcon matches routes in reverse registration order.
     foreach ($allowedMethods as $path => $methods) {
         $allow = implode(', ', array_unique($methods));
-        $app->map($path, function (string ...$params) use ($app, $allow): ResponseInterface {
+        $fallback = $app->map($path, function (string ...$params) use ($app, $allow): ResponseInterface {
             return $app->response->setStatusCode(405)
                 ->setHeader('Allow', $allow)
                 ->setJsonContent(['error' => 'HTTP-метод не поддерживается']);
         });
+        $accessByRoute[$fallback->getRouteId()] = RouteAccess::Public;
     }
 
-    $accessByRoute = [];
     foreach ($routes as $definition) {
         [$method, $path, $handler, $action] = $definition;
+        $access = $definition[4] ?? throw new LogicException("Правило доступа отсутствует: $method $path");
         $route = $app->{$method}(
             $path,
             fn(string ...$params): ResponseInterface => $di->get($handler)->{$action}(...array_values($params)),
         );
-        if (isset($definition[4])) {
-            $accessByRoute[$route->getRouteId()] = $definition[4];
-        }
+        $accessByRoute[$route->getRouteId()] = $access;
     }
 
     $app->before(new AuthMiddleware($accessByRoute));

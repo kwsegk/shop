@@ -14,12 +14,16 @@ final class AuthMiddleware implements MiddlewareInterface
     public function call(Micro $app): bool
     {
         $routeId = $app->getRouter()->getMatchedRoute()?->getRouteId();
-        $access = $this->accessByRoute[$routeId] ?? null;
+        $access = $this->accessByRoute[$routeId] ?? throw HttpException::forbidden();
 
         if ($access === RouteAccess::Admin) {
             $user = $app->getSharedService('currentUser')->requireUser();
             $app->getSharedService('authorization')->requireAdmin($user);
-            $app->getSharedService('csrf')->requireForSession();
+            $app->getSharedService('csrf')->requireValidToken();
+        } elseif ($access === RouteAccess::Authenticated) {
+            $app->getSharedService('currentUser')->requireUser();
+        } elseif ($access === RouteAccess::Csrf) {
+            $app->getSharedService('csrf')->requireValidToken();
         } elseif ($access === RouteAccess::CsrfForSession && isset($_COOKIE[session_name()])) {
             $app->getSharedService('csrf')->requireForSession();
         }

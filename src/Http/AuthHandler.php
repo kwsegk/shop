@@ -21,13 +21,13 @@ final class AuthHandler
         private ResponseInterface $response,
         private CsrfProtection $csrf,
         private LoginRateLimiter $rateLimiter,
+        private ClientConnection $client,
     ) {
         $this->response->setHeader('Cache-Control', 'no-store');
     }
 
     public function register(): ResponseInterface
     {
-        $this->csrf->requireForSession();
         [$email, $password] = $this->credentials();
         $user = $this->auth->register($email, $password);
 
@@ -41,9 +41,8 @@ final class AuthHandler
 
     public function login(): ResponseInterface
     {
-        $this->csrf->requireForSession();
         [$email, $password] = $this->credentials();
-        $retryAfter = $this->rateLimiter->consume((string) $this->request->getClientAddress());
+        $retryAfter = $this->rateLimiter->consume($this->client->ip);
         if ($retryAfter > 0) {
             $this->response->setHeader('Retry-After', (string) $retryAfter);
             throw new HttpException(429, 'Слишком много попыток входа');
@@ -80,7 +79,6 @@ final class AuthHandler
 
     public function logout(): ResponseInterface
     {
-        $this->csrf->requireForSession();
         $cookie = session_get_cookie_params();
         unset($cookie['lifetime']);
         setcookie(session_name(), '', ['expires' => time() - 3600] + $cookie);
@@ -88,6 +86,11 @@ final class AuthHandler
         return $this->response->setJsonContent([
             'message' => 'Выход выполнен',
         ]);
+    }
+
+    public function csrfToken(): ResponseInterface
+    {
+        return $this->response->setJsonContent(['csrfToken' => $this->csrf->token()]);
     }
 
     /** @return array{string, string} */

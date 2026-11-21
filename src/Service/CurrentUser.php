@@ -1,17 +1,20 @@
 <?php
+declare(strict_types=1);
 
 namespace App\Service;
 
 use App\Domain\User;
 use App\Http\HttpException;
 use App\Repository\UserRepository;
-use Phalcon\Session\Manager;
+use Phalcon\Session\ManagerInterface;
 
 final class CurrentUser
 {
+    private ?User $user = null;
+
     public function __construct(
         private UserRepository $users,
-        private Manager $session,
+        private ManagerInterface $session,
     ) {}
 
     public function requireUser(): User
@@ -22,6 +25,10 @@ final class CurrentUser
             throw HttpException::unauthorized();
         }
 
+        if ($this->user?->id === $userId) {
+            return $this->user;
+        }
+
         $user = $this->users->findById($userId);
 
         if ($user === null) {
@@ -29,7 +36,7 @@ final class CurrentUser
             throw HttpException::unauthorized();
         }
 
-        return $user;
+        return $this->user = $user;
     }
 
 }
