@@ -7,55 +7,184 @@ use App\Http\CatalogHandler;
 use App\Http\OrderHandler;
 use App\Http\ProductHandler;
 use App\Http\RouteAccess;
+
 use Phalcon\Di\DiInterface;
 use Phalcon\Http\ResponseInterface;
 use Phalcon\Mvc\Micro;
 
 return static function (Micro $app, DiInterface $di): void {
-    $product = '/products/{sku:[A-Z]+-[0-9]+}';
-    $routes = [
-        ['get', '/products', CatalogHandler::class, 'products', RouteAccess::Public],
-        ['get', '/products/', CatalogHandler::class, 'products', RouteAccess::Public],
-        ['get', $product, ProductHandler::class, 'show', RouteAccess::Public],
-        ['put', $product . '/price', ProductHandler::class, 'changePrice', RouteAccess::Admin],
-        ['put', $product . '/stock', ProductHandler::class, 'changeStock', RouteAccess::Admin],
-        ['get', '/categories', CatalogHandler::class, 'categories', RouteAccess::Public],
-        ['get', '/categories/', CatalogHandler::class, 'categories', RouteAccess::Public],
-        ['post', '/orders', OrderHandler::class, 'placeOrder', RouteAccess::CsrfForSession],
-        ['post', '/orders/', OrderHandler::class, 'placeOrder', RouteAccess::CsrfForSession],
-        ['get', '/auth/csrf', AuthHandler::class, 'csrfToken', RouteAccess::Public],
-        ['post', '/auth/register', AuthHandler::class, 'register', RouteAccess::CsrfForSession],
-        ['post', '/auth/login', AuthHandler::class, 'login', RouteAccess::Csrf],
-        ['get', '/auth/me', AuthHandler::class, 'me', RouteAccess::Authenticated],
-        ['post', '/auth/logout', AuthHandler::class, 'logout', RouteAccess::CsrfForSession],
-    ];
 
-    $allowedMethods = [];
-    foreach ($routes as [$method, $path]) {
-        $allowedMethods[$path][] = strtoupper($method);
-    }
+    $product = '/products/{sku:[A-Z]+-[0-9]+}';
 
     $accessByRoute = [];
-    // Phalcon matches routes in reverse registration order.
-    foreach ($allowedMethods as $path => $methods) {
-        $allow = implode(', ', array_unique($methods));
-        $fallback = $app->map($path, function (string ...$params) use ($app, $allow): ResponseInterface {
-            return $app->response->setStatusCode(405)
-                ->setHeader('Allow', $allow)
-                ->setJsonContent(['error' => 'HTTP-метод не поддерживается']);
-        });
-        $accessByRoute[$fallback->getRouteId()] = RouteAccess::Public;
-    }
 
-    foreach ($routes as $definition) {
-        [$method, $path, $handler, $action] = $definition;
-        $access = $definition[4] ?? throw new LogicException("Правило доступа отсутствует: $method $path");
-        $route = $app->{$method}(
+    $allowedMethods = [
+        '/products'           => 'GET',
+        '/products/'          => 'GET',
+        $product              => 'GET',
+        $product . '/price'   => 'PUT',
+        $product . '/stock'   => 'PUT',
+        '/categories'         => 'GET',
+        '/categories/'        => 'GET',
+        '/orders'             => 'POST',
+        '/orders/'            => 'POST',
+        '/auth/csrf'          => 'GET',
+        '/auth/register'      => 'POST',
+        '/auth/login'         => 'POST',
+        '/auth/me'            => 'GET',
+        '/auth/logout'        => 'POST',
+    ];
+
+    foreach ($allowedMethods as $path => $allow) {
+
+        $route = $app->map(
             $path,
-            fn(string ...$params): ResponseInterface => $di->get($handler)->{$action}(...array_values($params)),
+            function (string ...$params) use ($app, $allow): ResponseInterface {
+
+                $response = $app->response;
+
+                $response->setStatusCode(405);
+
+                $response->setHeader('Allow', $allow);
+
+                $response->setJsonContent([
+                    'error' => 'HTTP-метод не поддерживается'
+                ]);
+
+                return $response;
+            }
         );
-        $accessByRoute[$route->getRouteId()] = $access;
+
+        $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
     }
 
-    $app->before(new AuthMiddleware($accessByRoute));
+    $route = $app->get('/products', function () use ($di) {
+
+        $handler = $di->get(CatalogHandler::class);
+
+        return $handler->products();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->get('/products/', function () use ($di) {
+
+        $handler = $di->get(CatalogHandler::class);
+
+        return $handler->products();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->get($product, function (string $sku) use ($di) {
+
+        $handler = $di->get(ProductHandler::class);
+
+        return $handler->show($sku);
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->put($product . '/price', function (string $sku) use ($di) {
+
+        $handler = $di->get(ProductHandler::class);
+
+        return $handler->changePrice($sku);
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Admin;
+
+    $route = $app->put($product . '/stock', function (string $sku) use ($di) {
+
+        $handler = $di->get(ProductHandler::class);
+
+        return $handler->changeStock($sku);
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Admin;
+
+    $route = $app->get('/categories', function () use ($di) {
+
+        $handler = $di->get(CatalogHandler::class);
+
+        return $handler->categories();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->get('/categories/', function () use ($di) {
+
+        $handler = $di->get(CatalogHandler::class);
+
+        return $handler->categories();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->post('/orders', function () use ($di) {
+
+        $handler = $di->get(OrderHandler::class);
+
+        return $handler->placeOrder();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::CsrfForSession;
+
+    $route = $app->post('/orders/', function () use ($di) {
+
+        $handler = $di->get(OrderHandler::class);
+
+        return $handler->placeOrder();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::CsrfForSession;
+
+    $route = $app->get('/auth/csrf', function () use ($di) {
+
+        $handler = $di->get(AuthHandler::class);
+
+        return $handler->csrfToken();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Public;
+
+    $route = $app->post('/auth/register', function () use ($di) {
+
+        $handler = $di->get(AuthHandler::class);
+
+        return $handler->register();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::CsrfForSession;
+
+    $route = $app->post('/auth/login', function () use ($di) {
+
+        $handler = $di->get(AuthHandler::class);
+
+        return $handler->login();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Csrf;
+
+    $route = $app->get('/auth/me', function () use ($di) {
+
+        $handler = $di->get(AuthHandler::class);
+
+        return $handler->me();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::Authenticated;
+
+    $route = $app->post('/auth/logout', function () use ($di) {
+
+        $handler = $di->get(AuthHandler::class);
+
+        return $handler->logout();
+    });
+
+    $accessByRoute[$route->getRouteId()] = RouteAccess::CsrfForSession;
+
+    $middleware = new AuthMiddleware($accessByRoute);
+
+    $app->before($middleware);
 };
