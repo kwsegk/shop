@@ -20,6 +20,8 @@ services:
       DB_NAME: ${DB_NAME:-shop_day5}
       DB_USER: ${DB_USER:-shop}
       DB_PASSWORD: ${DB_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       ORDER_STORAGE: ${ORDER_STORAGE:-pdo}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
@@ -45,6 +47,10 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", ""]
 
   mysql:
     image: mysql:8.4

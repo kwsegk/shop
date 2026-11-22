@@ -7,6 +7,7 @@ use App\Cart\Cart;
 use App\Database\TransactionManager;
 use App\Repository\OrderRepository;
 use App\Repository\ProductRepository;
+use Closure;
 use DomainException;
 use OutOfBoundsException;
 
@@ -16,6 +17,7 @@ final class OrderService
         private ProductRepository $products,
         private OrderRepository $orders,
         private TransactionManager $transactions,
+        private ?Closure $invalidateProduct = null,
     ) {}
 
     public function place(Cart $cart): int
@@ -28,14 +30,23 @@ final class OrderService
         $items = iterator_to_array($cart);
         ksort($items, SORT_STRING);
 
-        return $this->transactions->transactional(function () use ($cart, $items): int {
-            foreach ($items as $sku => $item) {
+        [$orderId, $updatedSkus] = $this->transactions->transactional(function () use ($cart, $items): array {
+            $updatedSkus = [];
+            foreach ($items as $item) {
+                $sku = $item->product->sku;
                 $product = $this->products->findBySkuForUpdate($sku)
                     ?? throw new OutOfBoundsException("Товар $sku не найден");
                 $product->reserve($item->qty, $item->unitPrice);
                 $this->products->updateStock($product);
+                $updatedSkus[] = $product->sku;
             }
-            return $this->orders->add($cart);
+            return [$this->orders->add($cart), $updatedSkus];
         });
+
+        foreach ($updatedSkus as $sku) {
+            $this->invalidateProduct?->__invoke($sku);
+        }
+
+        return $orderId;
     }
 }

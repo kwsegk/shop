@@ -23,6 +23,17 @@ docker compose exec php php migrate.php --seed
 php -S 127.0.0.1:8080 -t public public/index.php
 ```
 
+## Кеш товаров
+
+В Docker PHP подключается к сервису `redis:6379`. Карточки товаров кешируются в JSON на 60 секунд. После записи в MySQL ключ удаляется, а при оформлении заказа удаление выполняется после коммита транзакции. При сбое Redis приложение читает товары из MySQL. Для локального PHP адрес Redis задают `REDIS_HOST` и `REDIS_PORT`, по умолчанию `127.0.0.1:6379`.
+
+```sh
+docker compose exec redis redis-cli PING
+docker compose exec php php -r 'require "vendor/autoload.php"; $di = new Phalcon\Di\FactoryDefault(); (require "config/services.php")($di); $redis = $di->get("redis"); $redis->set("test", "hello", 60); echo $redis->get("test"), PHP_EOL;'
+```
+
+Проверки выводят `PONG` и `hello`.
+
 ## Контракт API
 
 | Запрос | Поведение |

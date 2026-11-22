@@ -140,8 +140,10 @@ send($admin, 'PUT', '/products/MUG-01/price', 403, ['price' => '15.50'], 'invali
 send($admin, 'PUT', '/products/MUG-01/stock', 403, ['stock' => 8]);
 send($admin, 'PUT', '/products/MUG-01/price', 422, ['price' => '1000000000000000000'], $token);
 send($admin, 'PUT', '/products/MUG-01/stock', 422, ['stock' => 4_294_967_296], $token);
-send($admin, 'PUT', '/products/MUG-01/price', 200, ['price' => '15.50'], $token);
-send($admin, 'PUT', '/products/MUG-01/stock', 200, ['stock' => 8], $token);
+[$updatedPrice] = send($admin, 'PUT', '/products/MUG-01/price', 200, ['price' => '15.50'], $token);
+check($updatedPrice['price'] === '15.50', 'Price response returned stale data');
+[$updatedStock] = send($admin, 'PUT', '/products/MUG-01/stock', 200, ['stock' => 8], $token);
+check($updatedStock['stock'] === 8, 'Stock response returned stale data');
 send($admin, 'POST', '/auth/logout', 403);
 
 $order = ['currency' => 'BYN', 'items' => [['sku' => 'MUG-01', 'qty' => 2]]];
@@ -157,6 +159,8 @@ check((int) $db->query('SELECT COUNT(*) FROM orders')->fetchColumn() === 0, 'Fai
 [$discounted] = send($user, 'POST', '/orders/', 201, $order + ['promoCode' => 'WELCOME5'], $me['csrfToken']);
 check($discounted['total'] === '26.00 Br', 'Discount total incorrect');
 check((int) $db->query('SELECT total_amount FROM orders')->fetchColumn() === 2600, 'Discount was not saved');
+[$afterOrder] = send($guest, 'GET', '/products/MUG-01', 200);
+check($afterOrder['stock'] === 6, 'Product response returned stale stock after the order');
 [$regular] = send($guest, 'POST', '/orders', 201, ['currency' => 'BYN', 'items' => [
     ['sku' => 'MUG-01', 'qty' => 1], ['sku' => 'TEE-01', 'qty' => 1],
 ]]);
