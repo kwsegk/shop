@@ -28,7 +28,6 @@ final readonly class ClientConnection
             return new self($peer, $https === 'on' || $https === '1');
         }
 
-        // The trusted ingress must replace forwarded headers with single values.
         $ip = self::normalizeIp($server['HTTP_X_FORWARDED_FOR'] ?? null);
         $scheme = $server['HTTP_X_FORWARDED_PROTO'] ?? null;
         if ($ip === null || !in_array($scheme, ['http', 'https'], true)) {
