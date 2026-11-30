@@ -1,69 +1,56 @@
 <?php
 declare(strict_types=1);
 
+use App\Messaging\Broker;
+use App\Messaging\BrokerConfig;
+use App\Messaging\ConfirmedPublisher;
+use App\Messaging\Daemon;
+use App\Messaging\Log;
+use App\Messaging\ReceiptGenerator;
+use App\Messaging\ReceiptWorker;
+use PhpAmqpLib\Exception\AMQPTimeoutException;
+
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
-use PhpAmqpLib\Connection\AMQPStreamConnection;
-use PhpAmqpLib\Message\AMQPMessage;
+$daemon = new Daemon();
+exit($daemon->run('worker', static function () use ($daemon): void {
+    $config = new BrokerConfig();
+    (new Broker($config))->using(static function ($connection) use ($config, $daemon): void {
+        $worker = new ReceiptWorker(
+            new ReceiptGenerator(static fn (): PDO => require dirname(__DIR__, 2) . '/db.php'),
+            new ConfirmedPublisher($connection->channel(), $config),
+        );
+        $channel = $connection->channel();
+        $channel->basic_qos(0, $config->prefetch, false);
+        $tag = $channel->basic_consume($config->workQueue, '', false, false, false, false,
+            static function ($message) use ($daemon, $worker): void {
+                // A stop signal must not interrupt the DB commit or publisher confirm.
+                pcntl_sigprocmask(SIG_BLOCK, [SIGTERM, SIGINT], $oldMask);
+                try {
+                    if ($daemon->active()) {
+                        $worker->handle($message);
+                    }
+                } finally {
+                    pcntl_sigprocmask(SIG_SETMASK, $oldMask);
+                }
+            });
+        Log::write('worker.started', ['queue' => $config->workQueue, 'prefetch' => $config->prefetch]);
 
-$connection = new AMQPStreamConnection(
-    getenv('RABBITMQ_HOST'),
-    (int) getenv('RABBITMQ_PORT'),
-    getenv('RABBITMQ_USER'),
-    getenv('RABBITMQ_PASSWORD')
-);
-
-$channel = $connection->channel();
-
-$channel->exchange_declare(
-    'shop.tasks',
-    'direct',
-    false,
-    true,
-    false
-);
-
-$channel->queue_declare(
-    'shop.receipts',
-    false,
-    true,
-    false,
-    false
-);
-
-$channel->queue_bind(
-    'shop.receipts',
-    'shop.tasks',
-    'order.receipt'
-);
-
-$channel->basic_qos(null, 1, null);
-
-$callback = function (AMQPMessage $message): void {
-    $data = json_decode(
-        $message->getBody(),
-        true,
-        512,
-        JSON_THROW_ON_ERROR
-    );
-
-    echo "Создаём чек заказа №{$data['orderId']}\n";
-
-    $message->ack();
-};
-
-$channel->basic_consume(
-    'shop.receipts',
-    '',
-    false,
-    false, // manual ACK
-    false,
-    false,
-    $callback
-);
-
-echo "Worker ожидает сообщения...\n";
-
-while ($channel->is_consuming()) {
-    $channel->wait();
-}
+        while ($daemon->active() && $channel->is_consuming()) {
+            $daemon->ready();
+            try {
+                $channel->wait(null, false, 1.0);
+            } catch (AMQPTimeoutException $error) {
+                if (!$channel->is_open()) {
+                    throw $error;
+                }
+            }
+        }
+        if ($daemon->active()) {
+            throw new RuntimeException('Broker cancelled consumer');
+        }
+        if ($channel->is_consuming()) {
+            $channel->basic_cancel($tag);
+        }
+    });
+}));

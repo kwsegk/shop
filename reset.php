@@ -11,6 +11,8 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/vendor/autoload.php';
 
 $tablesToDrop = [
+    'order_receipts',
+    'order_outbox',
     'order_items',
     'orders',
     'products',

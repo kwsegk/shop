@@ -1,3 +1,53 @@
+x-php: &php
+  image: shop-local-php
+  build: ./docker/php
+  volumes:
+    - ./:/var/www/shop:ro
+
+x-db: &db
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_NAME: ${DB_NAME:-shop_day5}
+  DB_USER: ${DB_USER:-shop}
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+x-broker: &broker
+  RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+  RABBITMQ_PORT: ${RABBITMQ_PORT:-}
+  RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-}
+  RABBITMQ_DLX: ${RABBITMQ_DLX:-}
+  RABBITMQ_WORK_QUEUE: ${RABBITMQ_WORK_QUEUE:-}
+  RABBITMQ_FAILED_QUEUE: ${RABBITMQ_FAILED_QUEUE:-}
+  RABBITMQ_ROUTING_KEY: ${RABBITMQ_ROUTING_KEY:-}
+  RABBITMQ_PREFETCH: ${RABBITMQ_PREFETCH:-}
+
+x-daemon: &daemon
+  <<: *php
+  init: true
+  restart: unless-stopped
+  stop_signal: SIGTERM
+  stop_grace_period: 35s
+  environment:
+    <<: [*db, *broker]
+    SHOP_DAEMON_HEALTH_FILE: /tmp/shop-daemon-heartbeat
+  depends_on:
+    mysql:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+    rabbitmq-setup:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "php", "scripts/rabbitmq/health.php"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 10s
+
 services:
   nginx:
     image: nginx:1.27-alpine
@@ -10,25 +60,16 @@ services:
       - php
 
   php:
-    build: ./docker/php
-    image: shop-local-php
+    <<: *php
     volumes:
       - ./:/var/www/shop
     environment:
-      DB_HOST: mysql
-      DB_PORT: "3306"
-      DB_NAME: ${DB_NAME:-shop_day5}
-      DB_USER: ${DB_USER:-shop}
-      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      <<: [*db, *broker]
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       ORDER_STORAGE: ${ORDER_STORAGE:-pdo}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: shop
-      RABBITMQ_PASSWORD: shop_dev
     depends_on:
       mysql:
         condition: service_healthy
@@ -36,20 +77,31 @@ services:
         condition: service_completed_successfully
 
   migrate:
-    image: shop-local-php
-    build: ./docker/php
-    working_dir: /var/www/shop
+    <<: *php
     command: ["php", "migrate.php"]
-    volumes:
-      - ./:/var/www/shop:ro
-    environment:
-      DB_HOST: mysql
-      DB_PORT: "3306"
-      DB_NAME: ${DB_NAME:-shop_day5}
-      DB_USER: ${DB_USER:-shop}
-      DB_PASSWORD: ${DB_PASSWORD:-secret}
+    environment: *db
     depends_on:
       mysql:
+        condition: service_healthy
+
+  worker:
+    <<: *daemon
+    command: ["php", "scripts/rabbitmq/consumer.php"]
+
+  outbox:
+    <<: *daemon
+    command: ["php", "scripts/rabbitmq/outbox.php"]
+
+  rabbitmq-setup:
+    <<: *php
+    command: ["php", "scripts/rabbitmq/setup.php"]
+    environment:
+      <<: *broker
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:?Set RABBITMQ_ADMIN_USER in .env}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Set RABBITMQ_ADMIN_PASSWORD in .env}
+      RABBITMQ_MANAGEMENT_URL: ${RABBITMQ_MANAGEMENT_URL:-}
+    depends_on:
+      rabbitmq:
         condition: service_healthy
 
   redis:
@@ -59,14 +111,14 @@ services:
   mysql:
     image: mysql:8.4
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: ${DB_NAME:-shop_day5}
       MYSQL_USER: ${DB_USER:-shop}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:${SHOP_MYSQL_PORT:-3307}:3306"
     healthcheck:
-      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
       interval: 3s
       timeout: 5s
       retries: 30
@@ -77,10 +129,15 @@ services:
     image: rabbitmq:4.2-management
     hostname: rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: shop
-      RABBITMQ_DEFAULT_PASS: shop_dev
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:?Set RABBITMQ_ADMIN_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Set RABBITMQ_ADMIN_PASSWORD in .env}
     ports:
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${SHOP_RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_listener 15672 && rabbitmq-diagnostics -q check_port_listener 5672"]
+      interval: 5s
+      timeout: 12s
+      retries: 20
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
 

@@ -5,6 +5,8 @@ namespace App\Service;
 
 use App\Cart\Cart;
 use App\Database\TransactionManager;
+use App\Messaging\Outbox;
+use App\Messaging\ReceiptTask;
 use App\Repository\OrderRepository;
 use App\Repository\ProductRepository;
 use Closure;
@@ -18,6 +20,7 @@ final class OrderService
         private OrderRepository $orders,
         private TransactionManager $transactions,
         private ?Closure $invalidateProduct = null,
+        private ?Outbox $outbox = null,
     ) {}
 
     public function place(Cart $cart): int
@@ -40,7 +43,12 @@ final class OrderService
                 $this->products->updateStock($product);
                 $updatedSkus[] = $product->sku;
             }
-            return [$this->orders->add($cart), $updatedSkus];
+            $orderId = $this->orders->add($cart);
+            if ($this->outbox !== null) {
+                $this->outbox->add(ReceiptTask::forOrder($orderId));
+            }
+
+            return [$orderId, $updatedSkus];
         });
 
         foreach ($updatedSkus as $sku) {

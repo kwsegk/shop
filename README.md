@@ -4,8 +4,12 @@
 
 ## Запуск
 
+Создайте `.env` из образца и задайте разные пароли для MySQL, пользователя приложения и администратора RabbitMQ. Пароли можно сгенерировать командой `openssl rand -hex 24`. Файл `.env` исключён из Git.
+
 ```sh
-docker compose up --build -d
+cp -n .env.example .env
+# Заполните пустые значения в .env.
+docker compose up --build -d --wait
 curl http://127.0.0.1:8080/categories
 ```
 
@@ -17,7 +21,7 @@ Compose ждёт готовности MySQL, применяет миграции
 docker compose exec php php migrate.php --seed
 ```
 
-Для локального PHP нужны 64-битный PHP ≥ 8.4.1, Phalcon 5.23, PDO MySQL и созданная база. `php migrate.php` обновляет схему и сохраняет записи. Параметры локального подключения берутся из `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Команда `php reset.php` удаляет таблицы и пересоздаёт демонстрационные данные.
+Для локального PHP нужны 64-битный PHP ≥ 8.4.1, Phalcon 5.23, PDO MySQL и созданная база. `php migrate.php` обновляет схему и сохраняет записи. Параметры локального подключения берутся из `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` и `DB_PASSWORD`. Команда `php reset.php` удаляет таблицы и пересоздаёт демонстрационные данные. Используйте её в отдельном учебном стеке вместе со своим vhost RabbitMQ.
 
 ```sh
 php -S 127.0.0.1:8080 -t public public/index.php
@@ -81,3 +85,72 @@ composer dump-autoload --optimize --strict-psr
 ## Упражнение на ссылки и память
 
 Создайте большой массив и присвойте его второй переменной. Зафиксируйте `memory_get_usage()` до и после первого изменения копии и проверьте исходный элемент. Повторите с присваиванием через `&` и сравните, какая переменная видит изменение. В магазине этими же проверками удобно объяснить, почему корзина сохраняет объект `Money` позиции сразу, до изменения объекта товара.
+
+## Чеки и RabbitMQ
+
+`POST /orders` сохраняет заказ, позиции, остатки и запись в `order_outbox` в одной транзакции MySQL. Это работает при `ORDER_STORAGE=pdo` и `ORDER_STORAGE=orm`. Сервис `outbox` забирает неопубликованные записи с помощью `FOR UPDATE SKIP LOCKED` и заполняет `published_at` после подтверждения RabbitMQ. Публикация использует `delivery_mode=2` и флаг `mandatory`. NACK, возврат сообщения без маршрута, тайм-аут и потеря подключения оставляют запись для повторной отправки.
+
+Сообщение имеет поля `messageId` (32 шестнадцатеричных символа), `type` (`order.receipt.generate`), `orderId` (целое число), `occurredAt` (UTC, `YYYY-MM-DDTHH:MM:SSZ`) и `version` (1). Старые сообщения с полем `attempt` тоже обрабатываются.
+
+| Маршрут | Назначение |
+| --- | --- |
+| `shop.receipts` | Задачи на создание чека |
+| `shop.failed` | Ошибки, доступные для ручного повтора |
+
+Приложение публикует через стандартный exchange RabbitMQ, используя имя очереди. Обе очереди имеют тип durable quorum. Exchange `shop.dlx` нужен брокеру для переноса в `shop.failed` задач, которые превысили лимит повторных доставок, например после нескольких аварийных остановок worker. Docker сохраняет данные RabbitMQ в `rabbitmq-data`. [Стандартный exchange](https://www.rabbitmq.com/docs/exchanges#default-exchange) · [Quorum queues](https://www.rabbitmq.com/docs/4.2/quorum-queues#dead-lettering)
+
+Worker сохраняет учебный чек в `order_receipts`. JSON содержит валюту, позиции, цену и сумму каждой позиции, скидку и итог. Денежные суммы хранятся в минимальных единицах валюты. Worker отправляет ACK после коммита или после проверки, что чек уже существует. При повторной доставке, включая сбой после коммита чека или после confirm до обновления outbox, первичный ключ `order_receipts.order_id` и блокировка заказа защищают от создания второго чека. Для `SIGTERM` и `SIGINT` worker заканчивает текущую обработку и закрывает AMQP. После аварийной остановки RabbitMQ повторно доставляет неподтверждённые сообщения.
+
+При ошибке обработки, включая временную недоступность MySQL, worker публикует сообщение в `shop.failed` с заголовками `failure-type` и `failure-detail` и отправляет ACK исходной доставки после подтверждения публикации. После устранения причины запустите задачу повторно через `replay.php`.
+
+### Настройки RabbitMQ
+
+| Переменные | Значения по умолчанию |
+| --- | --- |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST` | `rabbitmq` в Compose или `127.0.0.1` вне Compose, `5672`, `/shop` |
+| `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Учётная запись приложения из `.env` |
+| `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASSWORD` | Отдельная учётная запись для настройки и диагностики |
+| `RABBITMQ_WORK_QUEUE`, `RABBITMQ_FAILED_QUEUE` | `shop.receipts`, `shop.failed` |
+| `RABBITMQ_DLX`, `RABBITMQ_ROUTING_KEY` | `shop.dlx`, `order.receipt`. Exchange и ключ для переноса сообщений брокером |
+| `RABBITMQ_PREFETCH` | `1` |
+| `RABBITMQ_MANAGEMENT_URL`, `SHOP_RABBITMQ_MANAGEMENT_PORT` | Внутренний HTTP endpoint брокера на порту `15672`, локальный порт интерфейса `15672` |
+
+При запуске `rabbitmq-setup` создаёт vhost, пользователя приложения, права и очереди. Пользователь приложения читает рабочую очередь и DLQ и публикует через стандартный exchange в vhost магазина. AMQP доступен внутри сети Compose, а Management UI доступен с локального интерфейса. Повторный запуск команды с теми же настройками безопасен.
+
+```sh
+docker compose run --rm rabbitmq-setup
+docker compose up -d --wait
+```
+
+При обновлении сохраните тома, действующие учётные данные, имена очередей и настройки `RABBITMQ_DLX` и `RABBITMQ_ROUTING_KEY`. Остановите старые `worker` и `outbox` командой `docker compose stop worker outbox`, затем выполните команды выше для обновления прав и запуска новых процессов. Сообщения из старой `shop.retry` вернутся в рабочую очередь по прежним привязкам после истечения TTL. Старую очередь и exchange `shop.tasks` можно удалить вручную после опустошения `shop.retry`. Если задачи остались в отдельном vhost `/`, обработайте их там или перенесите в `/shop` с преобразованием в формат версии 1.
+
+### Диагностика и ручной повтор
+
+```sh
+docker compose ps
+docker compose run --rm rabbitmq-setup php scripts/rabbitmq/status.php
+docker compose logs -f worker outbox
+docker compose exec php php scripts/rabbitmq/producer.php ORDER_ID
+docker compose exec php php scripts/rabbitmq/replay.php MESSAGE_ID
+docker compose exec php php scripts/rabbitmq/replay.php MESSAGE_ID CORRECTED_ORDER_ID
+```
+
+`producer.php` публикует тестовое сообщение для существующего заказа. Для `replay.php` возьмите ID из события `worker.dlq` или Management UI. Команда проверяет ID первого сообщения DLQ и наличие позиций заказа, затем возвращает задачу в рабочую очередь. Исходное сообщение удаляется из DLQ после confirm. Если нужно исправить повреждённое тело или неверный номер заказа, передайте `CORRECTED_ORDER_ID`.
+
+Контролируйте Ready и Unacked рабочей очереди, число сообщений в DLQ и события `worker.error`, `worker.dlq`, `broker.publish_failed` и `outbox.error`. Логи содержат идентификаторы и коды ошибок. Число и возраст неопубликованных записей можно проверить в MySQL.
+
+```sh
+docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT COUNT(*) AS pending, MIN(created_at) AS oldest FROM order_outbox WHERE published_at IS NULL"'
+```
+
+### Интеграционные проверки
+
+CI запускает проверки API и RabbitMQ для PDO и ORM. Для ручного прогона используйте отдельный **пустой** стек с уникальным именем проекта и локальными портами. Установите `DB_NAME=shop_test_local`, `RABBITMQ_VHOST=/shop_test_local`, `RABBITMQ_PREFETCH=1` и отдельные пароли в тестовом env-файле. После создания стека загрузите демонстрационные товары командой `php migrate.php --seed` внутри PHP-контейнера или выполните `tests/http.php`, который сам загружает их в пустую БД.
+
+```sh
+docker compose --env-file .env.test -p shop-tests up --build -d --wait
+docker compose --env-file .env.test -p shop-tests exec php php migrate.php --seed
+TEST_BASE_URL=http://127.0.0.1:18080 bash tests/rabbitmq-stack.sh --env-file .env.test -p shop-tests
+```
+
+Задайте `SHOP_HTTP_PORT=18080` в `.env.test` для этого примера. Скрипт проверяет повторную настройку топологии, confirm и возврат немаршрутизированного сообщения, TTL, DLQ, ручной повтор, два consumer, дубли, отказ MySQL, SIGTERM/SIGKILL и восстановление из постоянного тома RabbitMQ после пересоздания контейнера. Он останавливает сервисы тестового проекта в ходе проверки.

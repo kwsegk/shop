@@ -1,62 +1,32 @@
 <?php
 declare(strict_types=1);
 
+use App\Messaging\Broker;
+use App\Messaging\BrokerConfig;
+use App\Messaging\ConfirmedPublisher;
+use App\Messaging\ReceiptTask;
+
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
-use PhpAmqpLib\Connection\AMQPStreamConnection;
-use PhpAmqpLib\Message\AMQPMessage;
+try {
+    $orderId = filter_var($argv[1] ?? null, FILTER_VALIDATE_INT);
+    if ($orderId === false || $orderId < 1 || count($argv) !== 2) {
+        throw new InvalidArgumentException('Usage: php scripts/rabbitmq/producer.php ORDER_ID');
+    }
+    $task = ReceiptTask::forOrder($orderId);
+    $db = require dirname(__DIR__, 2) . '/db.php';
+    $statement = $db->prepare('SELECT 1 FROM orders WHERE id = ?');
+    $statement->execute([$orderId]);
+    if ($statement->fetchColumn() === false) {
+        throw new DomainException('Order ID does not exist');
+    }
 
-$connection = new AMQPStreamConnection(
-    getenv('RABBITMQ_HOST'),
-    (int) getenv('RABBITMQ_PORT'),
-    getenv('RABBITMQ_USER'),
-    getenv('RABBITMQ_PASSWORD')
-);
-
-$channel = $connection->channel();
-
-$channel->exchange_declare(
-    'shop.tasks',
-    'direct',
-    false,
-    true,
-    false
-);
-
-$channel->queue_declare(
-    'shop.receipts',
-    false,
-    true,
-    false,
-    false
-);
-
-$channel->queue_bind(
-    'shop.receipts',
-    'shop.tasks',
-    'order.receipt'
-);
-
-$data = [
-    'type' => 'order.receipt.generate',
-    'orderId' => 42,
-];
-
-$message = new AMQPMessage(
-    json_encode($data, JSON_THROW_ON_ERROR),
-    [
-        'content_type' => 'application/json',
-        'delivery_mode' => 2,
-    ]
-);
-
-$channel->basic_publish(
-    $message,
-    'shop.tasks',
-    'order.receipt'
-);
-
-echo "Сообщение отправлено\n";
-
-$channel->close();
-$connection->close();
+    $config = new BrokerConfig();
+    (new Broker($config))->using(
+        static fn ($connection) => (new ConfirmedPublisher($connection->channel(), $config))->task($task)
+    );
+} catch (Throwable $error) {
+    $detail = $error instanceof PDOException ? App\Messaging\Failure::detail($error) : $error->getMessage();
+    fwrite(STDERR, $detail . PHP_EOL);
+    exit(1);
+}

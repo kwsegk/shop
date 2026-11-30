@@ -7,6 +7,7 @@ use App\Database\SchemaMigrator;
 use App\Domain\Currency;
 use App\Domain\Exception\EmailAlreadyRegistered;
 use App\Domain\Money;
+use App\Messaging\Outbox;
 use App\Repository\OrmRepository\OrmUserRepository;
 use App\Repository\PdoRepository\PdoOrderRepository;
 use App\Repository\PdoRepository\PdoProductRepository;
@@ -156,9 +157,13 @@ send($guest, 'POST', '/orders', 409, [
 ]);
 check((int) $db->query("SELECT stock FROM products WHERE sku = 'MUG-01'")->fetchColumn() === 8, 'Stock did not roll back');
 check((int) $db->query('SELECT COUNT(*) FROM orders')->fetchColumn() === 0, 'Failed order was persisted');
+check((int) $db->query('SELECT COUNT(*) FROM order_outbox')->fetchColumn() === 0, 'Failed order left an outbox task');
 [$discounted] = send($user, 'POST', '/orders/', 201, $order + ['promoCode' => 'WELCOME5'], $me['csrfToken']);
 check($discounted['total'] === '26.00 Br', 'Discount total incorrect');
 check((int) $db->query('SELECT total_amount FROM orders')->fetchColumn() === 2600, 'Discount was not saved');
+$pendingTask = $db->query('SELECT payload FROM order_outbox WHERE order_id = (SELECT MIN(id) FROM orders)')->fetchColumn();
+check(is_string($pendingTask) && App\Messaging\ReceiptTask::decode($pendingTask)->orderId === (int) $db->query('SELECT MIN(id) FROM orders')->fetchColumn(),
+    'Successful order is missing its matching outbox task');
 [$afterOrder] = send($guest, 'GET', '/products/MUG-01', 200);
 check($afterOrder['stock'] === 6, 'Product response returned stale stock after the order');
 [$regular] = send($guest, 'POST', '/orders', 201, ['currency' => 'BYN', 'items' => [
@@ -182,7 +187,9 @@ $cart->add($orderProducts->findBySku('MUG-01'));
 $oldPrice = $cart->total()->amount;
 $staleProduct->changePrice(Money::of('16.00', Currency::BYN));
 $adminProducts->updatePrice($staleProduct);
-$orderId = (new OrderService($orderProducts, new PdoOrderRepository($orderDb), new PdoTransactionManager($orderDb)))->place($cart);
+$orderId = (new OrderService(
+    $orderProducts, new PdoOrderRepository($orderDb), new PdoTransactionManager($orderDb), outbox: new Outbox($orderDb),
+))->place($cart);
 $orderPrice = $db->prepare('SELECT price_amount FROM order_items WHERE order_id = ?');
 $orderPrice->execute([$orderId]);
 check((int) $orderPrice->fetchColumn() === $oldPrice, 'Order did not keep its quoted price');

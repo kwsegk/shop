@@ -31,6 +31,7 @@ final class SchemaMigrator
                 $this->run('add_user_roles.sql');
             }
             $this->run('add_login_attempts.sql');
+            $this->run('add_order_messaging.sql');
         } finally {
             $this->db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
         }
