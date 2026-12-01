@@ -10,9 +10,7 @@ use App\Http\CsrfProtection;
 use App\Http\JsonResponse;
 use App\Http\OrderHandler;
 use App\Http\ProductHandler;
-use App\Messaging\Outbox;
 use App\Query\OrmCatalogQuery;
-use App\Query\PdoCatalogQuery;
 use App\Repository\CachedProductRepository;
 use App\Repository\PdoRepository\PdoOrderRepository;
 use App\Repository\PdoRepository\PdoProductRepository;
@@ -103,18 +101,13 @@ return static function (DiInterface $di): void {
             : new PdoTransactionManager($this->get('db'));
     });
 
-    $di->setShared('orderService', function () use ($storage) {
+    $di->setShared('orderService', function () {
         return new OrderService(
             $this->get('productRepository'),
             $this->get('orderRepository'),
             $this->get('transactions'),
             $this->get('products')->invalidate(...),
-            new Outbox($storage === 'orm' ? $this->get('ormDb')->getInternalHandler() : $this->get('db'))
         );
-    });
-
-    $di->setShared('pdoCatalogQuery', function () {
-        return new PdoCatalogQuery($this->get('db'));
     });
 
     $di->setShared('ormCatalogQuery', function () {

@@ -11,6 +11,7 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/vendor/autoload.php';
 
 $tablesToDrop = [
+    // У старых учебных баз эти таблицы ссылаются на orders.
     'order_receipts',
     'order_outbox',
     'order_items',

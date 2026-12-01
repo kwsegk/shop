@@ -11,43 +11,6 @@ x-db: &db
   DB_USER: ${DB_USER:-shop}
   DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
 
-x-broker: &broker
-  RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
-  RABBITMQ_PORT: ${RABBITMQ_PORT:-}
-  RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
-  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-}
-  RABBITMQ_DLX: ${RABBITMQ_DLX:-}
-  RABBITMQ_WORK_QUEUE: ${RABBITMQ_WORK_QUEUE:-}
-  RABBITMQ_FAILED_QUEUE: ${RABBITMQ_FAILED_QUEUE:-}
-  RABBITMQ_ROUTING_KEY: ${RABBITMQ_ROUTING_KEY:-}
-  RABBITMQ_PREFETCH: ${RABBITMQ_PREFETCH:-}
-
-x-daemon: &daemon
-  <<: *php
-  init: true
-  restart: unless-stopped
-  stop_signal: SIGTERM
-  stop_grace_period: 35s
-  environment:
-    <<: [*db, *broker]
-    SHOP_DAEMON_HEALTH_FILE: /tmp/shop-daemon-heartbeat
-  depends_on:
-    mysql:
-      condition: service_healthy
-    migrate:
-      condition: service_completed_successfully
-    rabbitmq:
-      condition: service_healthy
-    rabbitmq-setup:
-      condition: service_completed_successfully
-  healthcheck:
-    test: ["CMD", "php", "scripts/rabbitmq/health.php"]
-    interval: 5s
-    timeout: 3s
-    retries: 3
-    start_period: 10s
-
 services:
   nginx:
     image: nginx:1.27-alpine
@@ -64,7 +27,13 @@ services:
     volumes:
       - ./:/var/www/shop
     environment:
-      <<: [*db, *broker]
+      <<: *db
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-shop_app}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/shop}
+      RABBITMQ_WORK_QUEUE: ${RABBITMQ_WORK_QUEUE:-shop.receipts}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       ORDER_STORAGE: ${ORDER_STORAGE:-pdo}
@@ -82,26 +51,6 @@ services:
     environment: *db
     depends_on:
       mysql:
-        condition: service_healthy
-
-  worker:
-    <<: *daemon
-    command: ["php", "scripts/rabbitmq/consumer.php"]
-
-  outbox:
-    <<: *daemon
-    command: ["php", "scripts/rabbitmq/outbox.php"]
-
-  rabbitmq-setup:
-    <<: *php
-    command: ["php", "scripts/rabbitmq/setup.php"]
-    environment:
-      <<: *broker
-      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:?Set RABBITMQ_ADMIN_USER in .env}
-      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Set RABBITMQ_ADMIN_PASSWORD in .env}
-      RABBITMQ_MANAGEMENT_URL: ${RABBITMQ_MANAGEMENT_URL:-}
-    depends_on:
-      rabbitmq:
         condition: service_healthy
 
   redis:
@@ -129,8 +78,9 @@ services:
     image: rabbitmq:4.2-management
     hostname: rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:?Set RABBITMQ_ADMIN_USER in .env}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Set RABBITMQ_ADMIN_PASSWORD in .env}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-shop_app}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/shop}
     ports:
       - "127.0.0.1:${SHOP_RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
@@ -139,8 +89,8 @@ services:
       timeout: 12s
       retries: 20
     volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
+      - rabbitmq-simple-data:/var/lib/rabbitmq
 
 volumes:
   db-data:
-  rabbitmq-data:
+  rabbitmq-simple-data:
