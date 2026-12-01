@@ -51,7 +51,6 @@ final class CachedProductRepository implements ProductRepository
         }
 
         $product = $this->products->findBySku($sku);
-        // MySQL can match an alias under its collation. Cache the canonical SKU only.
         if ($product !== null && $product->sku === $sku) {
             $this->cache($key, static function (Redis $redis) use ($key, $product): void {
                 $value = json_encode([
@@ -81,7 +80,6 @@ final class CachedProductRepository implements ProductRepository
     {
         $this->products->save($product);
         if ($this->redis !== null) {
-            // An upsert can keep the SKU already stored in MySQL.
             $saved = $this->products->findBySku($product->sku);
             $this->invalidate($saved?->sku ?? $product->sku);
         }

@@ -93,7 +93,6 @@ final class AuthHandler
         return $this->response->setJsonContent(['csrfToken' => $this->csrf->token()]);
     }
 
-    /** @return array{string, string} */
     private function credentials(): array
     {
         $body = JsonBody::read($this->request);
