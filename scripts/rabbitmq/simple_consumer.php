@@ -27,7 +27,6 @@ $callback = function (AMQPMessage $message) {
         throw new RuntimeException('Не удалось записать сообщение в файл');
     }
 
-    // Подтверждаем обработку после полной записи строки.
     $message->ack();
     echo "Получено: $text\n";
 };

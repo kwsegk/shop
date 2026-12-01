@@ -16,14 +16,20 @@ $connection = new AMQPStreamConnection(
 $channel = $connection->channel();
 $queue = getenv('RABBITMQ_WORK_QUEUE') ?: 'shop.receipts';
 $channel->queue_declare($queue, durable: true, auto_delete: false);
-
+$channel->exchange_declare(
+    'shop.orders', 'direct', false, true, false
+);
+$channel->queue_bind(
+    $queue,
+    'shop.orders',
+    'order.created'
+);
 $orderId = $argv[1] ?? '123';
 $message = new AMQPMessage("Создан заказ #$orderId", [
     'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
 ]);
 
-// В Default Exchange имя очереди служит ключом маршрутизации.
-$channel->basic_publish($message, '', $queue);
+$channel->basic_publish($message, 'shop.orders', 'order.created');
 
 $channel->close();
 $connection->close();

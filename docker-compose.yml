@@ -1,16 +1,3 @@
-x-php: &php
-  image: shop-local-php
-  build: ./docker/php
-  volumes:
-    - ./:/var/www/shop:ro
-
-x-db: &db
-  DB_HOST: mysql
-  DB_PORT: "3306"
-  DB_NAME: ${DB_NAME:-shop_day5}
-  DB_USER: ${DB_USER:-shop}
-  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-
 services:
   nginx:
     image: nginx:1.27-alpine
@@ -20,38 +7,38 @@ services:
       - ./:/var/www/shop:ro
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - php
+      php:
+        condition: service_healthy
 
   php:
-    <<: *php
+    image: shop-local-php
+    build: ./docker/php
+    command: ["sh", "-ec", "php migrate.php && exec php-fpm"]
     volumes:
       - ./:/var/www/shop
     environment:
-      <<: *db
-      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
-      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      DB_HOST: mysql
+      DB_NAME: ${DB_NAME:-shop_day5}
+      DB_USER: ${DB_USER:-shop}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      REDIS_HOST: redis
+      ORDER_STORAGE:
+      SESSION_COOKIE_SECURE:
+      TRUSTED_PROXIES:
+      RABBITMQ_HOST:
+      RABBITMQ_PORT:
       RABBITMQ_USER: ${RABBITMQ_USER:-shop_app}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/shop}
-      RABBITMQ_WORK_QUEUE: ${RABBITMQ_WORK_QUEUE:-shop.receipts}
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      ORDER_STORAGE: ${ORDER_STORAGE:-pdo}
-      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      RABBITMQ_WORK_QUEUE:
     depends_on:
       mysql:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-
-  migrate:
-    <<: *php
-    command: ["php", "migrate.php"]
-    environment: *db
-    depends_on:
-      mysql:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
