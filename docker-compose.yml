@@ -25,12 +25,12 @@ services:
       ORDER_STORAGE:
       SESSION_COOKIE_SECURE:
       TRUSTED_PROXIES:
-      RABBITMQ_HOST:
-      RABBITMQ_PORT:
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USER: ${RABBITMQ_USER:-shop_app}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
       RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/shop}
-      RABBITMQ_WORK_QUEUE:
+      RABBITMQ_WORK_QUEUE: ${RABBITMQ_WORK_QUEUE:-shop.receipts}
     depends_on:
       mysql:
         condition: service_healthy
